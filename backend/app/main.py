@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.api import admin, auth, catalog, projects, records
+from app.api import admin, auth, catalog, github, ingestion, ml, projects, records
 from app.config import get_settings
 from app.db.mongo import create_mongo_client
 from app.db.postgres import engine
@@ -100,7 +100,7 @@ def create_app() -> FastAPI:
 
     from fastapi import APIRouter
     versioned = APIRouter(prefix=settings.api_prefix)
-    for router in (auth.router, projects.router, catalog.router, records.router, admin.router):
+    for router in (auth.router, projects.router, catalog.router, records.router, admin.router, ingestion.router, ml.router, github.router):
         versioned.include_router(router)
     application.include_router(versioned)
     return application

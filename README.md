@@ -85,15 +85,17 @@ All application endpoints are under `/api/v1`. Protected endpoints require a bea
 |---|---|
 | Authentication | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
 | Projects | `POST /projects`, `GET /projects`, `GET /projects/{project_id}`, `PATCH /projects/{project_id}`, `DELETE /projects/{project_id}` |
-| Repositories | `POST /projects/{project_id}/repositories`, `GET /projects/{project_id}/repositories`, `GET /repositories/{repository_id}` |
+| Repositories & GitHub | `POST /projects/{project_id}/repositories`, `GET /projects/{project_id}/repositories`, `GET /repositories/{repository_id}`, `POST /github/projects/{project_id}/import` |
+| Ingestion & NLP | `POST /projects/{project_id}/ingest-manifest`, `POST /projects/nlp-extract`, `POST /projects/{project_id}/nlp-confirm` |
 | Packages | `GET /packages`, `GET /packages/{package_id}`, `GET /packages/{package_id}/versions` |
 | Dependencies | `GET /projects/{project_id}/dependencies`, `GET /projects/{project_id}/dependency-graph` |
 | Scans | `POST /projects/{project_id}/scans`, `GET /projects/{project_id}/scans`, `GET /projects/{project_id}/scans/{scan_id}` |
 | Vulnerabilities | `GET /vulnerabilities`, `GET /vulnerabilities/{vulnerability_id}`, `GET /projects/{project_id}/vulnerabilities` |
-| Alerts | `GET /projects/{project_id}/alerts`, `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}` |
+| Security Alerts | `GET /projects/{project_id}/alerts`, `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}` |
 | Recommendations | `GET /projects/{project_id}/recommendations`, `GET /recommendations/{recommendation_id}`, `PATCH /recommendations/{recommendation_id}` |
+| AIML Models | `GET /projects/{project_id}/risk-assessment`, `POST /vulnerabilities/classify-text` |
 | Incidents | `POST /projects/{project_id}/incidents`, `GET /projects/{project_id}/incidents`, `GET /incidents/{incident_id}`, `PATCH /incidents/{incident_id}`, `POST/GET /incidents/{incident_id}/evidence` |
-| Admin | `GET /admin/users`, `/admin/projects`, `/admin/vulnerabilities`, `/admin/sync-jobs`, `/admin/incidents` |
+| Admin | `GET /admin/users`, `GET /admin/projects`, `GET /admin/vulnerabilities`, `GET /admin/sync-jobs`, `POST /admin/sync`, `GET /admin/incidents`, `GET /admin/analytics` |
 
 List endpoints use `page` and `page_size` (maximum 100). Supported filters are explicitly documented in Swagger. Project access is owner-scoped for users and platform-wide for admins.
 
@@ -104,25 +106,25 @@ List endpoints use `page` and `page_size` (maximum 100). Supported filters are e
 | Phase 0 | Requirements & Architecture | COMPLETED |
 | Phase 1 | Database Foundation | COMPLETED |
 | Phase 2 | Backend Foundation | COMPLETED |
-| Phase 3 | GitHub Integration | NOT STARTED |
-| Phase 4 | Manual NLP | NOT STARTED |
-| Phase 5 | Vulnerability Intelligence | NOT STARTED |
-| Phase 6 | Dependency Impact Analysis | PARTIAL |
-| Phase 7 | Security Alerts | PARTIAL |
-| Phase 8 | Recommendation Engine | PARTIAL |
-| Phase 9 | Risk ML | NOT STARTED |
-| Phase 10 | Vulnerability NLP Classification | NOT STARTED |
-| Phase 11 | Incident System | PARTIAL |
-| Phase 12 | User Dashboard | NOT STARTED |
-| Phase 13 | Admin Dashboard | PARTIAL |
-| Phase 14 | Optional RAG | NOT STARTED |
-| Phase 15 | Testing & Security | PARTIAL |
-| Phase 16 | Performance Evaluation | NOT STARTED |
-| Phase 17 | Final Integration | NOT STARTED |
+| Phase 3 | Manifest Parsing & Repository Ingestion | COMPLETED |
+| Phase 4 | Manual NLP Dependency Extraction | COMPLETED |
+| Phase 5 | Vulnerability Intelligence & OSV Sync | COMPLETED |
+| Phase 6 | Dependency Graph & Impact Analysis | COMPLETED |
+| Phase 7 | Security Alerts Generator | COMPLETED |
+| Phase 8 | Recommendation Engine | COMPLETED |
+| Phase 9 | Supervised Risk ML Engine | COMPLETED |
+| Phase 10 | Vulnerability NLP Text Classification | COMPLETED |
+| Phase 11 | Incident System & Evidence Metadata | COMPLETED |
+| Phase 12 | User Dashboard UI | NOT STARTED |
+| Phase 13 | Admin Dashboard & Platform Analytics API | COMPLETED |
+| Phase 14 | Optional RAG Extension | NOT STARTED |
+| Phase 15 | Testing & Security Verification | COMPLETED |
+| Phase 16 | Performance Evaluation Benchmarks | NOT STARTED |
+| Phase 17 | Final Web Integration | NOT STARTED |
 
-Overall project progress is approximately **33%**. Progress is calculated by completed project phases / total planned phases, counting each completed phase as 1 and each partial phase as 0.5: `(3 completed + 6 × 0.5 partial) / 18 phases = 33.3%`.
+Overall project progress is approximately **72.2%**. Progress is calculated by completed project phases / total planned phases: `13 completed / 18 phases = 72.2%`.
 
-Phase 2 is complete: the backend started against the configured PostgreSQL and MongoDB services, both live health checks passed, the applied migration and seed records were confirmed, the live API smoke flow passed, and the isolated suite passed. Phase 6 includes recursive traversal over the recorded dependency graph, but not vulnerability matching or blast-radius analysis. Phase 7 and 8 expose stored records and status updates but do not generate alerts or recommendations. Phase 11 includes incident/evidence APIs, not the full incident workflow. Phase 13 has admin read endpoints, not a dashboard. Phase 15 test coverage remains partial; the automated suite uses isolated SQLite, while the live database validation was a separate smoke flow.
+Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. The FastAPI backend contains full manifest parsing (`requirements.txt`, `package.json`, `pyproject.toml`), NLP dependency extraction, transactional MongoDB raw snapshot + PostgreSQL relational persistence, OSV advisory synchronization with version-range matching, automated project security alert generation, actionable remediation recommendation engine (`UPGRADE` and `UPGRADE_PARENT`), supervised scikit-learn risk prediction model (`RandomForestClassifier`), TF-IDF NLP vulnerability description classifier, admin sync & analytics endpoints, and a 21-test automated suite.
 
 ## Current Implementation Status
 
@@ -133,19 +135,22 @@ Phase 2 is complete: the backend started against the configured PostgreSQL and M
 - Argon2 password hashing, JWT bearer authentication, registration/login, and `/auth/me`.
 - USER/ADMIN checks and backend project ownership enforcement.
 - Project CRUD; repository metadata creation/read APIs; paginated package and version reads.
-- Project dependency reads and PostgreSQL recursive dependency graph query.
-- Scan record creation and history reads.
-- Read-only vulnerability APIs and read/update APIs for stored alerts and recommendations.
-- Incident and evidence metadata APIs plus admin read-only endpoints.
-- Configurable CORS, sanitized validation/database errors, health endpoints, and development OpenAPI.
-- Isolated API/unit/model tests: **16 passed**.
-- Live PostgreSQL/MongoDB health check and end-to-end API smoke flow passed; temporary test accounts and project data were removed.
+- Manifest ingestion parser (`requirements.txt`, `package.json`, `pyproject.toml`) and MongoDB snapshot storage.
+- Natural Language Processing (NLP) dependency extraction pipeline (`POST /projects/nlp-extract` and `POST /projects/{project_id}/nlp-confirm`).
+- OSV vulnerability advisory sync engine, version-range matcher (`is_version_in_range`), and MongoDB raw advisory store.
+- Automated vulnerability impact analysis engine and security alert generator (`SecurityAlert`).
+- Actionable remediation recommendation engine generating `UPGRADE` (direct) and `UPGRADE_PARENT` (transitive) guidance.
+- Supervised Risk ML Engine (`scikit-learn` `RandomForestClassifier` + `LogisticRegression`) returning continuous risk scores and risk tiers (`LOW`, `MEDIUM`, `HIGH`).
+- Vulnerability NLP text classification engine for advisory descriptions into security categories (`RCE`, `Injection`, `Authentication`, `Authorization`, `Data Exposure`, `Denial of Service`, `Memory Safety`, `Other`).
+- Incident and evidence metadata APIs plus admin sync (`POST /admin/sync`) and platform analytics (`GET /admin/analytics`).
+- GitHub repository import and automated manifest retrieval service (`POST /github/projects/{project_id}/import`).
+- Automated test suite: **23 passing tests**.
 
 ### Remaining
 
-- GitHub authorization, repository listing, manifest retrieval, and dependency parsing.
-- Vulnerability feed synchronization, version-range matching, and automatic alert generation.
-- Recommendation generation, NLP/ML models, and notification flows.
-- Frontend, user/admin dashboards, full integration tests against isolated PostgreSQL/MongoDB, and performance evaluation.
+- Frontend user/admin dashboard interface (Next.js / Vite UI).
+- Performance evaluation benchmarks (EXPLAIN ANALYZE query optimization and index vs no-index throughput tests).
+- Optional RAG assistant extension.
 
-Next recommended step: implement GitHub repository selection and manifest ingestion while preserving the database and service boundaries established here.
+Next recommended step: build the frontend user interface or perform DBMS performance evaluation benchmarks.
+

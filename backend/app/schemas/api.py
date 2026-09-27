@@ -274,3 +274,79 @@ class SyncJobResponse(ORMModel):
     records_updated: int
     records_failed: int
     error_summary: str | None
+
+
+class ManifestIngestRequest(BaseModel):
+    manifest_content: str = Field(min_length=1)
+    manifest_type: Literal["requirements.txt", "package.json", "pyproject.toml"] = "requirements.txt"
+    commit_hash: str | None = None
+
+
+class NLPExtractRequest(BaseModel):
+    description_text: str = Field(min_length=1)
+
+
+class NLPExtractedPackage(BaseModel):
+    name: str
+    normalized_name: str
+    version: str
+    ecosystem: str
+    confidence: float
+
+
+class NLPExtractResponse(BaseModel):
+    extracted_packages: list[NLPExtractedPackage]
+
+
+class NLPConfirmRequest(BaseModel):
+    confirmed_packages: list[NLPExtractedPackage]
+
+
+class RiskAssessmentResponse(BaseModel):
+    project_id: UUID
+    overall_risk_tier: str
+    risk_score: float
+    features: dict[str, Any]
+    ml_inference: dict[str, Any]
+
+
+class VulnerabilityClassifyRequest(BaseModel):
+    description: str = Field(min_length=1)
+
+
+class VulnerabilityClassifyResponse(BaseModel):
+    predicted_category: str
+    confidence: float
+    probabilities: dict[str, float]
+    evaluation_metrics: dict[str, Any]
+
+
+class AdminAnalyticsResponse(BaseModel):
+    users_count: int
+    projects_count: int
+    packages_count: int
+    vulnerabilities_count: int
+    open_alerts_count: int
+    open_incidents_count: int
+    sync_jobs_count: int
+
+
+class GitHubImportRequest(BaseModel):
+    repository_url: HttpUrl
+    branch: str | None = Field(default=None, max_length=255)
+    github_token: str | None = None
+
+
+class GitHubImportResponse(BaseModel):
+    project_id: UUID
+    repository_url: str
+    owner: str
+    repo: str
+    branch: str
+    scan_id: UUID
+    found_manifests: list[str]
+    dependency_count: int
+    alerts_generated: int
+    recommendations_generated: int
+
+
