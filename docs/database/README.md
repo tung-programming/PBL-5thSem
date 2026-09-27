@@ -114,3 +114,5 @@ FROM vulnerability_package_summary;
 ```
 
 Package graph traversal and version comparison are intentionally deferred to a later implementation phase.
+
+The FastAPI layer and its current setup, API list, and tests are documented in the repository's root [README](../../README.md) and `backend/README.md`.
