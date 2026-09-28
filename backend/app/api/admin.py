@@ -11,7 +11,7 @@ from app.schemas.api import (
     AdminAnalyticsResponse, IncidentResponse, PageOf, ProjectResponse, SyncJobResponse, UserResponse, VulnerabilityResponse
 )
 from app.services.common import paginate
-from app.services.vulnerability_sync import generate_recommendations, run_vulnerability_impact_analysis, seed_sample_vulnerabilities
+from app.services.vulnerability_sync import generate_recommendations, run_full_osv_sync, run_vulnerability_impact_analysis
 
 router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(require_admin)])
 
@@ -42,7 +42,7 @@ def sync_jobs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=10
 
 
 @router.post("/sync", response_model=SyncJobResponse, status_code=201)
-def trigger_vulnerability_sync(request: Request, db: Session = Depends(get_db)):
+async def trigger_vulnerability_sync(request: Request, db: Session = Depends(get_db)):
     mongo_client = getattr(request.app.state, "mongo_client", None)
     
     sync_job = SyncJob(
@@ -54,7 +54,7 @@ def trigger_vulnerability_sync(request: Request, db: Session = Depends(get_db)):
     db.flush()
 
     try:
-        count = seed_sample_vulnerabilities(db, mongo_client)
+        count = await run_full_osv_sync(db, mongo_client)
         alerts = run_vulnerability_impact_analysis(db)
         recs = generate_recommendations(db)
 

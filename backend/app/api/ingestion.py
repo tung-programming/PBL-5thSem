@@ -12,7 +12,8 @@ from app.schemas.api import (
 )
 from app.services.ingestion import (
     extract_dependencies_from_nlp, ingest_parsed_dependencies,
-    parse_package_json, parse_pyproject_toml, parse_requirements_txt
+    parse_package_json, parse_package_lock_json, parse_poetry_lock,
+    parse_pyproject_toml, parse_requirements_txt
 )
 from app.services.vulnerability_sync import generate_recommendations, run_vulnerability_impact_analysis
 
@@ -34,8 +35,12 @@ def ingest_manifest(
         deps = parse_requirements_txt(payload.manifest_content)
     elif m_type == "package.json":
         deps = parse_package_json(payload.manifest_content)
+    elif m_type == "package-lock.json":
+        deps = parse_package_lock_json(payload.manifest_content)
     elif m_type == "pyproject.toml":
         deps = parse_pyproject_toml(payload.manifest_content)
+    elif m_type == "poetry.lock":
+        deps = parse_poetry_lock(payload.manifest_content)
     else:
         raise HTTPException(400, f"Unsupported manifest type {m_type}")
 

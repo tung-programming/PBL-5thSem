@@ -124,7 +124,7 @@ List endpoints use `page` and `page_size` (maximum 100). Supported filters are e
 
 Overall project progress is approximately **72.2%**. Progress is calculated by completed project phases / total planned phases: `13 completed / 18 phases = 72.2%`.
 
-Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. The FastAPI backend contains full manifest parsing (`requirements.txt`, `package.json`, `pyproject.toml`), NLP dependency extraction, transactional MongoDB raw snapshot + PostgreSQL relational persistence, OSV advisory synchronization with version-range matching, automated project security alert generation, actionable remediation recommendation engine (`UPGRADE` and `UPGRADE_PARENT`), supervised scikit-learn risk prediction model (`RandomForestClassifier`), TF-IDF NLP vulnerability description classifier, admin sync & analytics endpoints, and a 21-test automated suite.
+Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. The FastAPI backend contains manifest and lockfile parsing (`requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, `poetry.lock`), NLP dependency extraction with package validation, PostgreSQL relational persistence with optional MongoDB raw snapshot storage (`package_manifests`, `security_advisories`), live OSV REST API synchronization (`https://api.osv.dev/v1/query`) with verified advisory metadata, automated project security alert generation, actionable remediation recommendation engine (`UPGRADE` and `UPGRADE_PARENT`), supervised scikit-learn risk prediction model (`RandomForestClassifier` + `LogisticRegression` ensemble with 80/20 train/test evaluation), TF-IDF NLP vulnerability text classifier covering 8 security categories (evaluated on an 80/20 holdout test split), admin sync & analytics endpoints, and a 25-test automated suite.
 
 ## Current Implementation Status
 
@@ -135,16 +135,16 @@ Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. 
 - Argon2 password hashing, JWT bearer authentication, registration/login, and `/auth/me`.
 - USER/ADMIN checks and backend project ownership enforcement.
 - Project CRUD; repository metadata creation/read APIs; paginated package and version reads.
-- Manifest ingestion parser (`requirements.txt`, `package.json`, `pyproject.toml`) and MongoDB snapshot storage.
-- Natural Language Processing (NLP) dependency extraction pipeline (`POST /projects/nlp-extract` and `POST /projects/{project_id}/nlp-confirm`).
-- OSV vulnerability advisory sync engine, version-range matcher (`is_version_in_range`), and MongoDB raw advisory store.
-- Automated vulnerability impact analysis engine and security alert generator (`SecurityAlert`).
+- Manifest and lockfile ingestion parser (`requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, `poetry.lock`) with semver specifier resolution and optional MongoDB snapshot document storage.
+- Natural Language Processing (NLP) dependency extraction pipeline (`POST /projects/nlp-extract` and `POST /projects/{project_id}/nlp-confirm`) using regex specifiers and verified package validation.
+- Live OSV REST API vulnerability advisory sync engine (`https://api.osv.dev/v1/query`), version-range matcher (`is_version_in_range`), and verified advisory metadata.
+- Automated vulnerability impact analysis engine and security alert generator (`SecurityAlert`) scoped to project scans with correct integer count tracking.
 - Actionable remediation recommendation engine generating `UPGRADE` (direct) and `UPGRADE_PARENT` (transitive) guidance.
-- Supervised Risk ML Engine (`scikit-learn` `RandomForestClassifier` + `LogisticRegression`) returning continuous risk scores and risk tiers (`LOW`, `MEDIUM`, `HIGH`).
-- Vulnerability NLP text classification engine for advisory descriptions into security categories (`RCE`, `Injection`, `Authentication`, `Authorization`, `Data Exposure`, `Denial of Service`, `Memory Safety`, `Other`).
-- Incident and evidence metadata APIs plus admin sync (`POST /admin/sync`) and platform analytics (`GET /admin/analytics`).
-- GitHub repository import and automated manifest retrieval service (`POST /github/projects/{project_id}/import`).
-- Automated test suite: **23 passing tests**.
+- Supervised Risk ML Engine (`scikit-learn` `RandomForestClassifier` + `LogisticRegression` ensemble) trained on an 80/20 train/test split, returning continuous risk scores and risk tiers (`LOW`, `MEDIUM`, `HIGH`).
+- Vulnerability NLP text classification engine evaluating advisory descriptions into security categories (`RCE`, `Injection`, `Authentication`, `Authorization`, `Data Exposure`, `Denial of Service`, `Memory Safety`, `Other`) with holdout evaluation metrics.
+- Incident and evidence metadata APIs (`POST /projects/{project_id}/incidents`, `POST /incidents/{incident_id}/evidence`), admin sync (`POST /admin/sync`), and platform analytics (`GET /admin/analytics`).
+- GitHub repository import and automated manifest retrieval service (`POST /github/projects/{project_id}/import`) with commit hash recording.
+- Automated test suite: **25 passing tests**.
 
 ### Remaining
 
@@ -153,4 +153,5 @@ Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. 
 - Optional RAG assistant extension.
 
 Next recommended step: build the frontend user interface or perform DBMS performance evaluation benchmarks.
+
 

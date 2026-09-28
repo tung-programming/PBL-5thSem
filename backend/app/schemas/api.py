@@ -278,7 +278,7 @@ class SyncJobResponse(ORMModel):
 
 class ManifestIngestRequest(BaseModel):
     manifest_content: str = Field(min_length=1)
-    manifest_type: Literal["requirements.txt", "package.json", "pyproject.toml"] = "requirements.txt"
+    manifest_type: Literal["requirements.txt", "package.json", "pyproject.toml", "package-lock.json", "poetry.lock"] = "requirements.txt"
     commit_hash: str | None = None
 
 
