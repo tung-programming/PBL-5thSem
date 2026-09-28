@@ -11,6 +11,12 @@ from app.models import Base, Role, User
 
 
 @pytest.fixture
+def anyio_backend():
+    """Run AnyIO-marked API tests on the async backend used by the app."""
+    return "asyncio"
+
+
+@pytest.fixture
 def database():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)

@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -86,7 +87,9 @@ def parse_package_json(content: str | dict[str, Any]) -> list[dict[str, Any]]:
             "name": pkg_name,
             "version": clean_ver,
             "ecosystem": "npm",
-            "dependency_type": "DEVELOPMENT",
+            # ProjectDependency records directness; the schema does not have a
+            # separate runtime/development dimension.
+            "dependency_type": "DIRECT",
             "version_constraint": str(spec)
         })
 
@@ -108,26 +111,34 @@ def parse_package_lock_json(content: str | dict[str, Any]) -> list[dict[str, Any
                 continue
             pkg_name = pkg_path.replace("node_modules/", "").split("node_modules/")[-1]
             resolved_version = pkg_info.get("version", "1.0.0")
-            is_dev = pkg_info.get("dev", False)
+            is_direct = pkg_name in (
+                data.get("packages", {}).get("", {}).get("dependencies", {})
+                | data.get("packages", {}).get("", {}).get("devDependencies", {})
+                | data.get("packages", {}).get("", {}).get("optionalDependencies", {})
+            )
             results.append({
                 "name": pkg_name,
                 "version": resolved_version,
                 "ecosystem": "npm",
-                "dependency_type": "DEVELOPMENT" if is_dev else "DIRECT",
+                "dependency_type": "DIRECT" if is_direct else "TRANSITIVE",
                 "version_constraint": f"=={resolved_version}"
             })
     else:
         # Legacy npm format
         deps_map = data.get("dependencies", {})
-        for pkg_name, pkg_info in deps_map.items():
-            resolved_version = pkg_info.get("version", "1.0.0")
-            results.append({
-                "name": pkg_name,
-                "version": resolved_version,
-                "ecosystem": "npm",
-                "dependency_type": "DIRECT",
-                "version_constraint": f"=={resolved_version}"
-            })
+        def visit(dependencies: dict[str, Any], direct: bool) -> None:
+            for pkg_name, pkg_info in dependencies.items():
+                resolved_version = pkg_info.get("version", "1.0.0")
+                results.append({
+                    "name": pkg_name,
+                    "version": resolved_version,
+                    "ecosystem": "npm",
+                    "dependency_type": "DIRECT" if direct else "TRANSITIVE",
+                    "version_constraint": f"=={resolved_version}"
+                })
+                visit(pkg_info.get("dependencies", {}), False)
+
+        visit(deps_map, True)
 
     return results
 
@@ -261,6 +272,7 @@ def ingest_parsed_dependencies(
     scan = DependencyScan(
         project_id=project_id,
         repository_commit=commit_hash,
+        timestamp=datetime.now(timezone.utc),
         status="RUNNING",
         dependency_count=len(dependencies),
         vulnerability_count=0
@@ -280,7 +292,7 @@ def ingest_parsed_dependencies(
                 "dependencies": dependencies
             })
         except Exception:
-            pass
+            raise
 
     # 3. Process each dependency into PostgreSQL
     for item in dependencies:
@@ -319,7 +331,8 @@ def ingest_parsed_dependencies(
         # Check existing ProjectDependency for this project and version
         existing_proj_dep = db.scalar(select(ProjectDependency).where(
             ProjectDependency.project_id == project_id,
-            ProjectDependency.package_version_id == pkg_ver.package_version_id
+            ProjectDependency.package_version_id == pkg_ver.package_version_id,
+            ProjectDependency.scan_id == scan.scan_id
         ))
         if not existing_proj_dep:
             proj_dep = ProjectDependency(

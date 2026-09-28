@@ -1,6 +1,7 @@
 import json
-from unittest.mock import MagicMock
-from uuid import uuid4
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
 from fastapi.testclient import TestClient
 import pytest
 
@@ -9,7 +10,22 @@ from app.services.ingestion import (
     parse_package_lock_json, parse_poetry_lock, parse_pyproject_toml, parse_requirements_txt
 )
 from app.services.nlp_classifier import vulnerability_nlp_classifier
-from app.services.vulnerability_sync import is_version_in_range, sync_sample_osv_vulnerabilities
+from app.services.vulnerability_sync import fetch_osv_advisories_for_package, is_version_in_range
+
+REQUESTS_ADVISORY = {
+    "source_identifier": "GHSA-j8r2-6x86-q33q",
+    "title": "Unintended leak of Proxy-Authorization header in requests",
+    "description": "Requests may leak Proxy-Authorization headers on HTTPS redirects.",
+    "severity": "MEDIUM",
+    "package_name": "requests",
+    "ecosystem": "PyPI",
+    "affected_from": "2.3.0",
+    "affected_until": "2.31.0",
+    "fixed_version": "2.31.0",
+    "raw_range": {"type": "ECOSYSTEM", "events": [{"introduced": "2.3.0"}, {"fixed": "2.31.0"}]},
+    "cve_id": "CVE-2023-32681",
+    "source": "OSV",
+}
 
 
 def test_parsers_and_lockfiles_unit():
@@ -33,7 +49,7 @@ def test_parsers_and_lockfiles_unit():
     lock_json = {
         "name": "my-app",
         "packages": {
-            "": {},
+            "": {"devDependencies": {"jest": "^29.0.0"}},
             "node_modules/express": {"version": "4.19.2", "dev": False},
             "node_modules/jest": {"version": "29.7.0", "dev": True}
         }
@@ -42,6 +58,8 @@ def test_parsers_and_lockfiles_unit():
     assert len(parsed_lock) == 2
     express_dep = next(p for p in parsed_lock if p["name"] == "express")
     assert express_dep["version"] == "4.19.2"
+    jest_dep = next(p for p in parsed_lock if p["name"] == "jest")
+    assert jest_dep["dependency_type"] == "DIRECT"
 
     # Test poetry.lock parser
     poetry_content = "[[package]]\nname = \"fastapi\"\nversion = \"0.115.0\"\n\n[[package]]\nname = \"requests\"\nversion = \"2.30.0\"\n"
@@ -63,6 +81,44 @@ def test_version_range_matching():
     assert is_version_in_range("2.30.0", "2.3.0", "2.31.0") is True
     assert is_version_in_range("2.31.0", "2.3.0", "2.31.0") is False
     assert is_version_in_range("1.0.0", "2.3.0", "2.31.0") is False
+    assert is_version_in_range("2.2.0", "2.3.0", "2.31.0", REQUESTS_ADVISORY["raw_range"]) is False
+    assert is_version_in_range("2.30.0", "2.3.0", "2.31.0", REQUESTS_ADVISORY["raw_range"]) is True
+
+
+@pytest.mark.anyio
+async def test_osv_query_uses_installed_package_version(monkeypatch):
+    captured = {}
+    response_data = {"vulns": [{
+        "id": REQUESTS_ADVISORY["source_identifier"],
+        "summary": REQUESTS_ADVISORY["title"],
+        "details": REQUESTS_ADVISORY["description"],
+        "aliases": [REQUESTS_ADVISORY["cve_id"]],
+        "database_specific": {"severity": "MODERATE"},
+        "affected": [{
+            "package": {"name": "requests", "ecosystem": "PyPI"},
+            "ranges": [REQUESTS_ADVISORY["raw_range"]]
+        }]
+    }]}
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, json):
+            captured.update(json)
+            return httpx.Response(200, json=response_data, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("app.services.vulnerability_sync.httpx.AsyncClient", FakeAsyncClient)
+    advisories = await fetch_osv_advisories_for_package("requests", "2.30.0", "PyPI")
+    assert captured == {"package": {"name": "requests", "ecosystem": "PyPI"}, "version": "2.30.0"}
+    assert advisories[0]["cve_id"] == "CVE-2023-32681"
+    assert advisories[0]["severity"] == "MEDIUM"
 
 
 def test_mongodb_snapshot_persistence_mock(database):
@@ -104,7 +160,9 @@ def test_ingest_manifest_api(client: TestClient, auth_headers: dict):
         "manifest_content": json.dumps({
             "name": "app",
             "packages": {
-                "node_modules/express": {"version": "4.19.2"}
+                "": {"dependencies": {"express": "^4.19.2"}},
+                "node_modules/express": {"version": "4.19.2"},
+                "node_modules/jest": {"version": "29.7.0", "dev": True}
             }
         }),
         "manifest_type": "package-lock.json",
@@ -114,7 +172,7 @@ def test_ingest_manifest_api(client: TestClient, auth_headers: dict):
     assert res.status_code == 201
     scan_data = res.json()
     assert scan_data["status"] == "COMPLETED"
-    assert scan_data["dependency_count"] == 1
+    assert scan_data["dependency_count"] == 2
 
 
 def test_reingest_with_open_alerts_does_not_crash(client: TestClient, admin_auth_headers: dict, auth_headers: dict):
@@ -133,7 +191,8 @@ def test_reingest_with_open_alerts_does_not_crash(client: TestClient, admin_auth
     }, headers=auth_headers)
 
     # 3. Admin syncs OSV advisories
-    res = client.post("/api/v1/admin/sync", headers=admin_auth_headers)
+    with patch("app.services.vulnerability_sync.fetch_osv_advisories_for_package", new=AsyncMock(return_value=[REQUESTS_ADVISORY])):
+        res = client.post("/api/v1/admin/sync", headers=admin_auth_headers)
     assert res.status_code == 201
 
     # 4. Ingest new manifest on project with existing open alert
@@ -146,19 +205,15 @@ def test_reingest_with_open_alerts_does_not_crash(client: TestClient, admin_auth
     assert scan["vulnerability_count"] >= 1
     assert isinstance(scan["vulnerability_count"], int)
 
-
-def test_verified_osv_advisory_metadata(database):
-    """
-    Verifies GHSA-j8r2-6x86-q33q accuracy: CVE-2023-32681, MEDIUM severity, Requests header exposure.
-    """
-    count = sync_sample_osv_vulnerabilities(database, mongo_client=None)
-    assert count >= 3
-
-    from app.models import Vulnerability
-    vuln = database.query(Vulnerability).filter_by(source_identifier="GHSA-j8r2-6x86-q33q").first()
-    assert vuln is not None
-    assert vuln.cve_id == "CVE-2023-32681"
-    assert vuln.severity == "MEDIUM"
+    # A later scan that drops the vulnerable package resolves its stale alert.
+    res = client.post(f"/api/v1/projects/{proj_id}/ingest-manifest", json={
+        "manifest_content": "fastapi==0.115.0",
+        "manifest_type": "requirements.txt"
+    }, headers=auth_headers)
+    assert res.status_code == 201
+    assert res.json()["vulnerability_count"] == 0
+    alerts = client.get(f"/api/v1/projects/{proj_id}/alerts", headers=auth_headers).json()["items"]
+    assert any(alert["status"] == "RESOLVED" for alert in alerts)
 
 
 def test_admin_sync_risk_assessment_and_nlp_classification(client: TestClient, admin_auth_headers: dict, auth_headers: dict):
@@ -170,7 +225,8 @@ def test_admin_sync_risk_assessment_and_nlp_classification(client: TestClient, a
         "manifest_type": "requirements.txt"
     }, headers=auth_headers)
 
-    res = client.post("/api/v1/admin/sync", headers=admin_auth_headers)
+    with patch("app.services.vulnerability_sync.fetch_osv_advisories_for_package", new=AsyncMock(return_value=[REQUESTS_ADVISORY])):
+        res = client.post("/api/v1/admin/sync", headers=admin_auth_headers)
     assert res.status_code == 201
 
     # Check alert

@@ -106,25 +106,25 @@ List endpoints use `page` and `page_size` (maximum 100). Supported filters are e
 | Phase 0 | Requirements & Architecture | COMPLETED |
 | Phase 1 | Database Foundation | COMPLETED |
 | Phase 2 | Backend Foundation | COMPLETED |
-| Phase 3 | Manifest Parsing & Repository Ingestion | COMPLETED |
-| Phase 4 | Manual NLP Dependency Extraction | COMPLETED |
-| Phase 5 | Vulnerability Intelligence & OSV Sync | COMPLETED |
-| Phase 6 | Dependency Graph & Impact Analysis | COMPLETED |
-| Phase 7 | Security Alerts Generator | COMPLETED |
-| Phase 8 | Recommendation Engine | COMPLETED |
-| Phase 9 | Supervised Risk ML Engine | COMPLETED |
-| Phase 10 | Vulnerability NLP Text Classification | COMPLETED |
-| Phase 11 | Incident System & Evidence Metadata | COMPLETED |
+| Phase 3 | Manifest Parsing & Repository Ingestion | PARTIAL |
+| Phase 4 | Manual NLP Dependency Extraction | PARTIAL |
+| Phase 5 | Vulnerability Intelligence & OSV Sync | PARTIAL |
+| Phase 6 | Dependency Graph & Impact Analysis | PARTIAL |
+| Phase 7 | Security Alerts Generator | PARTIAL |
+| Phase 8 | Recommendation Engine | PARTIAL |
+| Phase 9 | Supervised Risk ML Engine | PARTIAL |
+| Phase 10 | Vulnerability NLP Text Classification | PARTIAL |
+| Phase 11 | Incident System & Evidence Metadata | PARTIAL |
 | Phase 12 | User Dashboard UI | NOT STARTED |
-| Phase 13 | Admin Dashboard & Platform Analytics API | COMPLETED |
+| Phase 13 | Admin Dashboard & Platform Analytics API | PARTIAL |
 | Phase 14 | Optional RAG Extension | NOT STARTED |
-| Phase 15 | Testing & Security Verification | COMPLETED |
+| Phase 15 | Testing & Security Verification | PARTIAL |
 | Phase 16 | Performance Evaluation Benchmarks | NOT STARTED |
 | Phase 17 | Final Web Integration | NOT STARTED |
 
-Overall project progress is approximately **72.2%**. Progress is calculated by completed project phases / total planned phases: `13 completed / 18 phases = 72.2%`.
+Overall project progress is approximately **47.2%**. This estimate weights completed phases as 1 and partial phases as 0.5: `(3 completed + 11 × 0.5 partial) / 18 phases = 47.2%`.
 
-Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. The FastAPI backend contains manifest and lockfile parsing (`requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, `poetry.lock`), NLP dependency extraction with package validation, PostgreSQL relational persistence with optional MongoDB raw snapshot storage (`package_manifests`, `security_advisories`), live OSV REST API synchronization (`https://api.osv.dev/v1/query`) with verified advisory metadata, automated project security alert generation, actionable remediation recommendation engine (`UPGRADE` and `UPGRADE_PARENT`), supervised scikit-learn risk prediction model (`RandomForestClassifier` + `LogisticRegression` ensemble with 80/20 train/test evaluation), TF-IDF NLP vulnerability text classifier covering 8 security categories (evaluated on an 80/20 holdout test split), admin sync & analytics endpoints, and a 25-test automated suite.
+The backend has feature implementations for manifest and lockfile ingestion, NLP extraction, OSV queries, vulnerability matching, alerts, recommendations, ML inference, classifier inference, incident APIs, and admin analytics. These features remain partial: lockfile resolution and dependency classification need broader validation; external API and database integration tests are mocked or isolated; the model training data is synthetic and small; and the automated suite is not a complete security verification.
 
 ## Current Implementation Status
 
@@ -135,16 +135,15 @@ Phases 0 through 11, Phase 13, and Phase 15 are fully implemented and verified. 
 - Argon2 password hashing, JWT bearer authentication, registration/login, and `/auth/me`.
 - USER/ADMIN checks and backend project ownership enforcement.
 - Project CRUD; repository metadata creation/read APIs; paginated package and version reads.
-- Manifest and lockfile ingestion parser (`requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, `poetry.lock`) with semver specifier resolution and optional MongoDB snapshot document storage.
-- Natural Language Processing (NLP) dependency extraction pipeline (`POST /projects/nlp-extract` and `POST /projects/{project_id}/nlp-confirm`) using regex specifiers and verified package validation.
-- Live OSV REST API vulnerability advisory sync engine (`https://api.osv.dev/v1/query`), version-range matcher (`is_version_in_range`), and verified advisory metadata.
-- Automated vulnerability impact analysis engine and security alert generator (`SecurityAlert`) scoped to project scans with correct integer count tracking.
+- Manifest and lockfile parsers for `requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, and `poetry.lock`; exact installed versions require a lockfile.
+- NLP dependency extraction endpoints using regex matching and a limited package-name vocabulary.
+- OSV query path sends recorded package versions and stores returned advisory records; live OSV behavior still needs an external integration check.
+- Vulnerability analysis and alert generation use the latest completed project scan and resolve alerts for dependencies removed from that scan.
 - Actionable remediation recommendation engine generating `UPGRADE` (direct) and `UPGRADE_PARENT` (transitive) guidance.
-- Supervised Risk ML Engine (`scikit-learn` `RandomForestClassifier` + `LogisticRegression` ensemble) trained on an 80/20 train/test split, returning continuous risk scores and risk tiers (`LOW`, `MEDIUM`, `HIGH`).
-- Vulnerability NLP text classification engine evaluating advisory descriptions into security categories (`RCE`, `Injection`, `Authentication`, `Authorization`, `Data Exposure`, `Denial of Service`, `Memory Safety`, `Other`) with holdout evaluation metrics.
-- Incident and evidence metadata APIs (`POST /projects/{project_id}/incidents`, `POST /incidents/{incident_id}/evidence`), admin sync (`POST /admin/sync`), and platform analytics (`GET /admin/analytics`).
-- GitHub repository import and automated manifest retrieval service (`POST /github/projects/{project_id}/import`) with commit hash recording.
-- Automated test suite: **25 passing tests**.
+- Risk model and vulnerability text classifier APIs; both currently use small synthetic training datasets.
+- Incident/evidence metadata APIs, admin sync, and platform analytics API; there is no dashboard UI.
+- GitHub import reads a limited set of root-level manifests and lockfiles; commit hash discovery is not implemented.
+- Automated tests use SQLite and mocked external services; they do not verify live database or security behavior.
 
 ### Remaining
 

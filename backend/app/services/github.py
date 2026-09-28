@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.models import Project, Repository
 from app.services.ingestion import (
-    ingest_parsed_dependencies, parse_package_json, parse_pyproject_toml, parse_requirements_txt
+    ingest_parsed_dependencies, parse_package_json, parse_package_lock_json,
+    parse_poetry_lock, parse_pyproject_toml, parse_requirements_txt
 )
 from app.services.vulnerability_sync import generate_recommendations, run_vulnerability_impact_analysis
 
@@ -118,7 +119,9 @@ async def scan_and_import_github_repository(
     manifests_to_check = [
         ("requirements.txt", "requirements.txt"),
         ("package.json", "package.json"),
-        ("pyproject.toml", "pyproject.toml")
+        ("package-lock.json", "package-lock.json"),
+        ("pyproject.toml", "pyproject.toml"),
+        ("poetry.lock", "poetry.lock")
     ]
 
     detected_dependencies = []
@@ -132,8 +135,12 @@ async def scan_and_import_github_repository(
                 parsed = parse_requirements_txt(content)
             elif m_type == "package.json":
                 parsed = parse_package_json(content)
+            elif m_type == "package-lock.json":
+                parsed = parse_package_lock_json(content)
             elif m_type == "pyproject.toml":
                 parsed = parse_pyproject_toml(content)
+            elif m_type == "poetry.lock":
+                parsed = parse_poetry_lock(content)
             else:
                 parsed = []
             detected_dependencies.extend(parsed)

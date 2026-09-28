@@ -45,7 +45,8 @@ def ingest_manifest(
         raise HTTPException(400, f"Unsupported manifest type {m_type}")
 
     mongo_client = getattr(request.app.state, "mongo_client", None)
-    scan = ingest_parsed_dependencies(db, mongo_client, project_id, deps, source="MANIFEST", commit_hash=payload.commit_hash)
+    dependency_source = "LOCKFILE" if m_type in {"package-lock.json", "poetry.lock"} else "MANIFEST"
+    scan = ingest_parsed_dependencies(db, mongo_client, project_id, deps, source=dependency_source, commit_hash=payload.commit_hash)
 
     # Automatically trigger impact analysis and recommendation generation
     run_vulnerability_impact_analysis(db, project_id)
