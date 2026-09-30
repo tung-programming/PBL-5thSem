@@ -5,7 +5,7 @@ from uuid import UUID
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -94,14 +94,21 @@ class RiskMLModel:
                 "accuracy": round(float(accuracy_score(y_test, rf_preds)), 4),
                 "f1_score": round(float(f1_score(y_test, rf_preds, average="macro")), 4),
                 "precision": round(float(precision_score(y_test, rf_preds, average="macro")), 4),
-                "recall": round(float(recall_score(y_test, rf_preds, average="macro")), 4)
+                "recall": round(float(recall_score(y_test, rf_preds, average="macro")), 4),
+                "confusion_matrix": confusion_matrix(y_test, rf_preds, labels=["LOW", "MEDIUM", "HIGH"]).tolist(),
+                "class_order": ["LOW", "MEDIUM", "HIGH"],
+                "roc_auc_ovr": round(float(roc_auc_score(y_test, self.rf_classifier.predict_proba(X_test), labels=self.rf_classifier.classes_, multi_class="ovr", average="macro")), 4)
             },
             "logistic_regression": {
                 "accuracy": round(float(accuracy_score(y_test, lr_preds)), 4),
                 "f1_score": round(float(f1_score(y_test, lr_preds, average="macro")), 4),
                 "precision": round(float(precision_score(y_test, lr_preds, average="macro")), 4),
-                "recall": round(float(recall_score(y_test, lr_preds, average="macro")), 4)
-            }
+                "recall": round(float(recall_score(y_test, lr_preds, average="macro")), 4),
+                "confusion_matrix": confusion_matrix(y_test, lr_preds, labels=["LOW", "MEDIUM", "HIGH"]).tolist(),
+                "class_order": ["LOW", "MEDIUM", "HIGH"],
+                "roc_auc_ovr": round(float(roc_auc_score(y_test, self.log_reg.predict_proba(X_test), labels=self.log_reg.classes_, multi_class="ovr", average="macro")), 4)
+            },
+            "evaluation_dataset": "deterministic synthetic ruleset; metrics are not production validation"
         }
         self._is_trained = True
 

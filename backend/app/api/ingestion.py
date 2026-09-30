@@ -13,7 +13,7 @@ from app.schemas.api import (
 from app.services.ingestion import (
     extract_dependencies_from_nlp, ingest_parsed_dependencies,
     parse_package_json, parse_package_lock_json, parse_poetry_lock,
-    parse_pyproject_toml, parse_requirements_txt
+    parse_pyproject_toml, parse_requirements_txt, parse_pipfile
 )
 from app.services.vulnerability_sync import generate_recommendations, run_vulnerability_impact_analysis
 
@@ -37,16 +37,20 @@ def ingest_manifest(
         deps = parse_package_json(payload.manifest_content)
     elif m_type == "package-lock.json":
         deps = parse_package_lock_json(payload.manifest_content)
+    elif m_type == "npm-shrinkwrap.json":
+        deps = parse_package_lock_json(payload.manifest_content)
     elif m_type == "pyproject.toml":
         deps = parse_pyproject_toml(payload.manifest_content)
     elif m_type == "poetry.lock":
         deps = parse_poetry_lock(payload.manifest_content)
+    elif m_type == "Pipfile":
+        deps = parse_pipfile(payload.manifest_content)
     else:
         raise HTTPException(400, f"Unsupported manifest type {m_type}")
 
     mongo_client = getattr(request.app.state, "mongo_client", None)
-    dependency_source = "LOCKFILE" if m_type in {"package-lock.json", "poetry.lock"} else "MANIFEST"
-    scan = ingest_parsed_dependencies(db, mongo_client, project_id, deps, source=dependency_source, commit_hash=payload.commit_hash)
+    dependency_source = "LOCKFILE" if m_type in {"package-lock.json", "npm-shrinkwrap.json", "poetry.lock"} else "MANIFEST"
+    scan = ingest_parsed_dependencies(db, mongo_client, project_id, deps, source=dependency_source, commit_hash=payload.commit_hash, raw_manifest=payload.manifest_content, manifest_type=m_type)
 
     # Automatically trigger impact analysis and recommendation generation
     run_vulnerability_impact_analysis(db, project_id)

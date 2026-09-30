@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import logging
 import time
+import asyncio
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,11 +11,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.api import admin, auth, catalog, github, ingestion, ml, projects, records
+from app.api import admin, auth, catalog, github, ingestion, ml, notifications, projects, records
 from app.config import get_settings
 from app.db.mongo import create_mongo_client
 from app.db.postgres import engine
+from app.db.postgres import SessionLocal
+from app.models import SyncJob
 from app.schemas.api import DatabaseHealthResponse, HealthResponse
+from app.services.vulnerability_sync import generate_recommendations, run_full_osv_sync, run_vulnerability_impact_analysis
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -24,11 +29,51 @@ logger = logging.getLogger("archaeology.api")
 async def lifespan(app: FastAPI):
     app.state.mongo_client = create_mongo_client()
     logger.info("Backend started", extra={"environment": settings.app_env})
+    sync_task = None
+    if settings.auto_vulnerability_sync and settings.app_env.lower() != "test":
+        sync_task = asyncio.create_task(_scheduled_vulnerability_sync(app), name="scheduled-vulnerability-sync")
     try:
         yield
     finally:
+        if sync_task:
+            sync_task.cancel()
+            try:
+                await sync_task
+            except asyncio.CancelledError:
+                pass
         app.state.mongo_client.close()
         logger.info("Backend stopped")
+
+
+async def _scheduled_vulnerability_sync(app: FastAPI) -> None:
+    """Run vulnerability intelligence sync daily without blocking API startup."""
+    interval = max(1, settings.vulnerability_sync_interval_hours) * 3600
+    while True:
+        await asyncio.sleep(interval)
+        started = datetime.now(timezone.utc)
+        try:
+            with SessionLocal() as db:
+                job = SyncJob(source="OSV", started_at=started, status="RUNNING")
+                db.add(job)
+                db.flush()
+                try:
+                    count = await run_full_osv_sync(db, app.state.mongo_client)
+                    alerts = run_vulnerability_impact_analysis(db)
+                    generate_recommendations(db)
+                    job.status = "COMPLETED"
+                    job.records_processed = count
+                    job.records_added = count
+                    job.records_updated = len(alerts)
+                    job.completed_at = datetime.now(timezone.utc)
+                    db.commit()
+                except Exception as exc:
+                    db.rollback()
+                    failed = SyncJob(source="OSV", started_at=started, completed_at=datetime.now(timezone.utc), status="FAILED", records_failed=1, error_summary=f"{type(exc).__name__}: scheduled sync failed")
+                    db.add(failed)
+                    db.commit()
+                    logger.exception("Scheduled vulnerability sync failed")
+        except Exception:
+            logger.exception("Could not persist scheduled vulnerability synchronization result")
 
 
 def create_app() -> FastAPI:
@@ -100,7 +145,7 @@ def create_app() -> FastAPI:
 
     from fastapi import APIRouter
     versioned = APIRouter(prefix=settings.api_prefix)
-    for router in (auth.router, projects.router, catalog.router, records.router, admin.router, ingestion.router, ml.router, github.router):
+    for router in (auth.router, projects.router, catalog.router, records.router, admin.router, ingestion.router, ml.router, github.router, notifications.router):
         versioned.include_router(router)
     application.include_router(versioned)
     return application

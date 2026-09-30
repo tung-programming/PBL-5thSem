@@ -43,7 +43,8 @@ async def test_github_import_api(client: TestClient, auth_headers: dict):
         return None
 
     with patch("app.services.github.fetch_github_repository_info", new=AsyncMock(return_value=mock_repo_info)), \
-         patch("app.services.github.fetch_manifest_content_from_github", new=AsyncMock(side_effect=mock_fetch_manifest)):
+         patch("app.services.github.fetch_manifest_content_from_github", new=AsyncMock(side_effect=mock_fetch_manifest)), \
+         patch("app.services.github.fetch_github_commit_hash", new=AsyncMock(return_value="abc123")):
 
         res = client.post(
             f"/api/v1/github/projects/{proj_id}/import",

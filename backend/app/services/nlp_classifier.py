@@ -2,7 +2,8 @@ from typing import Any
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
+from sklearn.svm import LinearSVC
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 
 
@@ -21,6 +22,7 @@ class VulnerabilityNLPClassifier:
     def __init__(self):
         self.vectorizer = TfidfVectorizer(max_features=500, stop_words="english", ngram_range=(1, 2))
         self.classifier = LogisticRegression(random_state=42, max_iter=200)
+        self.svm_classifier = LinearSVC(random_state=42)
         self._is_trained = False
         self.evaluation_metrics = {}
 
@@ -99,16 +101,34 @@ class VulnerabilityNLPClassifier:
         X_test = self.vectorizer.transform(text_test)
 
         self.classifier.fit(X_train, y_train)
+        self.svm_classifier.fit(X_train, y_train)
 
         # Compute metrics on unseen holdout test set
         preds = self.classifier.predict(X_test)
+        svm_preds = self.svm_classifier.predict(X_test)
         self.evaluation_metrics = {
-            "test_accuracy": round(float(accuracy_score(y_test, preds)), 4),
-            "test_precision": round(float(precision_score(y_test, preds, average="macro", zero_division=0)), 4),
-            "test_recall": round(float(recall_score(y_test, preds, average="macro", zero_division=0)), 4),
-            "test_f1_score": round(float(f1_score(y_test, preds, average="macro", zero_division=0)), 4),
+            "logistic_regression": {
+                "test_accuracy": round(float(accuracy_score(y_test, preds)), 4),
+                "test_precision_macro": round(float(precision_score(y_test, preds, average="macro", zero_division=0)), 4),
+                "test_recall_macro": round(float(recall_score(y_test, preds, average="macro", zero_division=0)), 4),
+                "test_f1_macro": round(float(f1_score(y_test, preds, average="macro", zero_division=0)), 4),
+                "confusion_matrix": confusion_matrix(y_test, preds, labels=self.CATEGORIES).tolist(),
+                "class_order": self.CATEGORIES,
+            },
+            "linear_svm": {
+                "test_accuracy": round(float(accuracy_score(y_test, svm_preds)), 4),
+                "test_precision_macro": round(float(precision_score(y_test, svm_preds, average="macro", zero_division=0)), 4),
+                "test_recall_macro": round(float(recall_score(y_test, svm_preds, average="macro", zero_division=0)), 4),
+                "test_f1_macro": round(float(f1_score(y_test, svm_preds, average="macro", zero_division=0)), 4),
+                "confusion_matrix": confusion_matrix(y_test, svm_preds, labels=self.CATEGORIES).tolist(),
+                "class_order": self.CATEGORIES,
+            },
             "vocabulary_size": len(self.vectorizer.vocabulary_),
-            "categories_evaluated": self.CATEGORIES
+            "categories_evaluated": self.CATEGORIES,
+            # Keep this metric available for clients built against the original
+            # response while exposing model-by-model results above.
+            "test_f1_score": round(float(f1_score(y_test, preds, average="macro", zero_division=0)), 4),
+            "evaluation_dataset": "40 hand-authored synthetic examples (5/category); metrics are not production validation"
         }
         self._is_trained = True
 

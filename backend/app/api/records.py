@@ -14,6 +14,7 @@ from app.schemas.api import (
     PageOf, RecommendationResponse, RecommendationUpdate, ScanCreate, ScanResponse, SecurityAlertResponse,
 )
 from app.services.common import get_or_404, paginate
+from app.services.audit import write_audit_log
 
 router = APIRouter(tags=["Scans", "Alerts", "Recommendations", "Incidents"])
 
@@ -70,6 +71,7 @@ def update_alert(alert_id: UUID, payload: AlertUpdate, db: Session = Depends(get
     alert.status = payload.status
     alert.resolved_at = datetime.now(timezone.utc) if payload.status == "RESOLVED" else None
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="ALERT_STATUS_CHANGED", entity_type="SECURITY_ALERT", entity_id=alert.alert_id, metadata={"status": payload.status})
     return alert
 
 
@@ -94,6 +96,7 @@ def update_recommendation(recommendation_id: UUID, payload: RecommendationUpdate
     get_accessible_project(db, recommendation.project_id, user)
     recommendation.status = payload.status
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="RECOMMENDATION_STATUS_CHANGED", entity_type="RECOMMENDATION", entity_id=recommendation.recommendation_id, metadata={"status": payload.status})
     return recommendation
 
 
@@ -103,6 +106,7 @@ def create_incident(project_id: UUID, payload: IncidentCreate, db: Session = Dep
     incident = Incident(project_id=project_id, reported_by=user.user_id, **payload.model_dump(), status="REPORTED")
     db.add(incident)
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="INCIDENT_REPORTED", entity_type="INCIDENT", entity_id=incident.incident_id)
     return incident
 
 
@@ -130,6 +134,7 @@ def update_incident(incident_id: UUID, payload: IncidentUpdate, db: Session = De
     incident.status = payload.status
     incident.resolved_at = datetime.now(timezone.utc) if payload.status == "RESOLVED" else None
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="INCIDENT_STATUS_CHANGED", entity_type="INCIDENT", entity_id=incident.incident_id, metadata={"status": payload.status})
     return incident
 
 
@@ -145,6 +150,7 @@ def add_incident_evidence(incident_id: UUID, payload: EvidenceCreate, db: Sessio
     evidence = IncidentEvidence(incident_id=incident_id, evidence_type=payload.evidence_type, metadata_=payload.metadata)
     db.add(evidence)
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="INCIDENT_EVIDENCE_ADDED", entity_type="INCIDENT", entity_id=incident_id, metadata={"evidence_type": payload.evidence_type})
     return {"evidence_id": evidence.evidence_id, "incident_id": evidence.incident_id, "evidence_type": evidence.evidence_type, "metadata": evidence.metadata_, "created_at": evidence.created_at}
 
 

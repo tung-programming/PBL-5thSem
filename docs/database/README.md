@@ -8,7 +8,7 @@ This phase provides PostgreSQL for normalized, relational application facts and 
 2. Run `docker compose up -d` from the repository root.
 3. Check readiness with `docker compose ps`.
 
-The PostgreSQL image applies `database/migrations/001_initial_schema.sql` and then `database/seed/001_development_seed.sql` on first initialization of an empty volume. MongoDB creates the six documented collections and their indexes on first initialization. The official image's init hooks run only when the data volume is empty.
+The PostgreSQL image applies `database/migrations/001_initial_schema.sql`, the development seed, and then `database/migrations/002_notifications.sql` on first initialization of an empty volume. MongoDB creates the six documented collections and their indexes on first initialization. The official image's init hooks run only when the data volume is empty.
 
 To apply the tracked SQL migration to an existing local database, run:
 
@@ -18,7 +18,15 @@ Get-Content database/migrations/001_initial_schema.sql | docker compose exec -T 
 
 Then apply the seed if desired using the same command with `database/seed/001_development_seed.sql`. When connection values differ from defaults, use your configured user/database. `CREATE TABLE/INDEX IF NOT EXISTS` and replaceable views make the schema migration safe to reapply; seed rows use deterministic identifiers and conflict handling.
 
-The DDL is directly compatible with SQLAlchemy's PostgreSQL types and foreign-key model. Applied migration versions are recorded in `schema_migrations`; `create_all()` is not used. This initial foundation uses versioned SQL migrations rather than introducing Alembic before a backend exists. Future schema changes should add a new numbered migration, record its version in the same transaction, and apply it in order.
+The DDL is directly compatible with SQLAlchemy's PostgreSQL types and foreign-key model. Applied migration versions are recorded in `schema_migrations`; `create_all()` is not used. This foundation uses versioned SQL migrations rather than introducing Alembic before a backend exists. Future schema changes should add a new numbered migration, record its version in the same transaction, and apply it in order.
+
+For an existing database, apply additive migrations in order. For example, from the repository root:
+
+```powershell
+Get-Content database/migrations/002_notifications.sql | docker compose exec -T postgres psql -U archaeology -d archaeology -v ON_ERROR_STOP=1
+```
+
+Migration 002 adds persistent in-app notifications generated when an alert first affects a project or becomes active again.
 
 ## Data model
 

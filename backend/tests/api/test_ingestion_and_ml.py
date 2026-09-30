@@ -143,8 +143,9 @@ def test_mongodb_snapshot_persistence_mock(database):
     scan = ingest_parsed_dependencies(database, mock_mongo, proj.project_id, deps, source="MANIFEST", commit_hash="sha123")
 
     assert scan.status == "COMPLETED"
-    mock_coll.insert_one.assert_called_once()
-    saved_doc = mock_coll.insert_one.call_args[0][0]
+    mock_coll.update_one.assert_called_once()
+    assert mock_coll.update_one.call_args.kwargs["upsert"] is True
+    saved_doc = mock_coll.update_one.call_args.args[1]["$set"]
     assert saved_doc["project_id"] == str(proj.project_id)
     assert saved_doc["commit_hash"] == "sha123"
 
@@ -235,6 +236,14 @@ def test_admin_sync_risk_assessment_and_nlp_classification(client: TestClient, a
     alerts = res.json()["items"]
     assert len(alerts) >= 1
     assert alerts[0]["severity"] == "MEDIUM"
+
+    notifications = client.get("/api/v1/notifications", headers=auth_headers)
+    assert notifications.status_code == 200
+    notification = notifications.json()["items"][0]
+    assert notification["alert_id"] == alerts[0]["alert_id"]
+    read_result = client.patch(f"/api/v1/notifications/{notification['notification_id']}", json={"is_read": True}, headers=auth_headers)
+    assert read_result.status_code == 200
+    assert read_result.json()["read_at"] is not None
 
     # Check recommendation
     res = client.get(f"/api/v1/projects/{proj_id}/recommendations", headers=auth_headers)

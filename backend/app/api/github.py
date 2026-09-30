@@ -7,10 +7,27 @@ from app.auth.dependencies import get_current_user
 from app.auth.permissions import get_accessible_project
 from app.db.dependencies import get_db
 from app.models import User
-from app.schemas.api import GitHubImportRequest, GitHubImportResponse
+from app.schemas.api import GitHubBrowseRequest, GitHubBranchRequest, GitHubImportRequest, GitHubImportResponse
 from app.services.github import scan_and_import_github_repository
+from app.services.github import fetch_repository_branches, fetch_user_repositories
 
 router = APIRouter(prefix="/github", tags=["GitHub Integration"])
+
+
+@router.post("/repositories", tags=["GitHub Integration"], summary="List repositories available to a GitHub token")
+async def list_github_repositories(payload: GitHubBrowseRequest, _user: User = Depends(get_current_user)):
+    try:
+        return {"items": await fetch_user_repositories(payload.github_token)}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="GitHub repository listing failed; check the token and GitHub availability") from exc
+
+
+@router.post("/branches", tags=["GitHub Integration"], summary="List branches in a repository")
+async def list_github_branches(payload: GitHubBranchRequest, _user: User = Depends(get_current_user)):
+    try:
+        return {"items": await fetch_repository_branches(str(payload.repository_url), payload.github_token)}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="GitHub branch listing failed; check repository access and GitHub availability") from exc
 
 
 @router.post("/projects/{project_id}/import", response_model=GitHubImportResponse, status_code=201, tags=["GitHub Integration"])

@@ -30,8 +30,21 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 30
     cors_origins: list[str] = ["http://localhost:3000"]
     log_level: str = "INFO"
+    auto_vulnerability_sync: bool = True
+    vulnerability_sync_interval_hours: int = 24
 
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[2] / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def parse_debug_flag(cls, value):
+        # Some deployments use APP_ENV-style labels in DEBUG. Treat release/prod
+        # labels as false rather than failing application startup.
+        if isinstance(value, str) and value.strip().lower() in {"release", "production", "prod", "off", "no"}:
+            return False
+        if isinstance(value, str) and value.strip().lower() in {"development", "dev", "on", "yes"}:
+            return True
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.auth.dependencies import require_admin
 from app.db.dependencies import get_db
-from app.models import Incident, Package, Project, SecurityAlert, SyncJob, User, Vulnerability
+from app.models import AuditLog, Incident, Package, Project, Recommendation, SecurityAlert, SyncJob, User, Vulnerability
 from app.schemas.api import (
-    AdminAnalyticsResponse, IncidentResponse, PageOf, ProjectResponse, SyncJobResponse, UserResponse, VulnerabilityResponse
+    AdminAnalyticsResponse, AuditLogResponse, IncidentResponse, PackageResponse, PageOf, ProjectResponse, RecommendationResponse,
+    SecurityAlertResponse, SyncJobResponse, UserResponse, VulnerabilityResponse
 )
 from app.services.common import paginate
 from app.services.vulnerability_sync import generate_recommendations, run_full_osv_sync, run_vulnerability_impact_analysis
@@ -41,6 +42,27 @@ def sync_jobs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=10
     return page_result(db, select(SyncJob).order_by(SyncJob.started_at.desc()), page, page_size)
 
 
+@router.get("/packages", response_model=PageOf[PackageResponse])
+def packages(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return page_result(db, select(Package).order_by(Package.ecosystem, Package.name), page, page_size)
+
+
+@router.get("/alerts", response_model=PageOf[SecurityAlertResponse])
+def alerts(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return page_result(db, select(SecurityAlert).order_by(SecurityAlert.created_at.desc()), page, page_size)
+
+
+@router.get("/recommendations", response_model=PageOf[RecommendationResponse])
+def recommendations(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return page_result(db, select(Recommendation).order_by(Recommendation.created_at.desc()), page, page_size)
+
+
+@router.get("/audit-logs", response_model=PageOf[AuditLogResponse])
+def audit_logs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    items, total = paginate(db, select(AuditLog).order_by(AuditLog.timestamp.desc()), page, page_size)
+    return {"items": [{"audit_id": item.audit_id, "actor_id": item.actor_id, "action": item.action, "entity_type": item.entity_type, "entity_id": item.entity_id, "timestamp": item.timestamp, "metadata": item.metadata_} for item in items], "page": page, "page_size": page_size, "total": total}
+
+
 @router.post("/sync", response_model=SyncJobResponse, status_code=201)
 async def trigger_vulnerability_sync(request: Request, db: Session = Depends(get_db)):
     mongo_client = getattr(request.app.state, "mongo_client", None)
@@ -64,9 +86,12 @@ async def trigger_vulnerability_sync(request: Request, db: Session = Depends(get
         sync_job.records_updated = len(alerts)
         sync_job.completed_at = datetime.now(timezone.utc)
     except Exception as exc:
-        sync_job.status = "FAILED"
-        sync_job.error_summary = str(exc)
-        sync_job.completed_at = datetime.now(timezone.utc)
+        # Database failures can invalidate the current transaction. Recreate a
+        # durable failed-job record after rollback instead of attempting to flush
+        # on a broken session.
+        db.rollback()
+        sync_job = SyncJob(source="OSV", started_at=datetime.now(timezone.utc), completed_at=datetime.now(timezone.utc), status="FAILED", records_failed=1, error_summary=f"{type(exc).__name__}: vulnerability sync failed")
+        db.add(sync_job)
 
     db.flush()
     return sync_job

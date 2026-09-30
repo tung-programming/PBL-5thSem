@@ -1,3 +1,4 @@
+import json
 from typing import Any
 import re
 from uuid import UUID
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import Project, Repository
 from app.services.ingestion import (
     ingest_parsed_dependencies, parse_package_json, parse_package_lock_json,
-    parse_poetry_lock, parse_pyproject_toml, parse_requirements_txt
+    parse_poetry_lock, parse_pyproject_toml, parse_requirements_txt, parse_pipfile
 )
 from app.services.vulnerability_sync import generate_recommendations, run_vulnerability_impact_analysis
 
@@ -78,6 +79,37 @@ async def fetch_manifest_content_from_github(
         return None
 
 
+async def fetch_github_commit_hash(owner: str, repo: str, branch: str, token: str | None = None) -> str | None:
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "SoftwareDependencyArchaeology/1.0"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(f"{GITHUB_API_BASE}/repos/{owner}/{repo}/commits/{branch}", headers=headers)
+        if response.status_code == 404:
+            raise ValueError(f"Branch {branch} was not found in {owner}/{repo}")
+        response.raise_for_status()
+        return response.json().get("sha")
+
+
+async def fetch_user_repositories(token: str) -> list[dict[str, Any]]:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "SoftwareDependencyArchaeology/1.0", "Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(f"{GITHUB_API_BASE}/user/repos", params={"sort": "updated", "per_page": 100}, headers=headers)
+        response.raise_for_status()
+        return [{"full_name": repo["full_name"], "name": repo["name"], "html_url": repo["html_url"], "private": repo["private"], "default_branch": repo["default_branch"], "description": repo.get("description")} for repo in response.json()]
+
+
+async def fetch_repository_branches(repository_url: str, token: str | None = None) -> list[dict[str, Any]]:
+    owner, repo = parse_github_url(repository_url)
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "SoftwareDependencyArchaeology/1.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(f"{GITHUB_API_BASE}/repos/{owner}/{repo}/branches", params={"per_page": 100}, headers=headers)
+        response.raise_for_status()
+        return [{"name": branch["name"], "protected": branch.get("protected", False)} for branch in response.json()]
+
+
 async def scan_and_import_github_repository(
     db: Session,
     mongo_client: Any,
@@ -120,34 +152,74 @@ async def scan_and_import_github_repository(
         ("requirements.txt", "requirements.txt"),
         ("package.json", "package.json"),
         ("package-lock.json", "package-lock.json"),
+        ("npm-shrinkwrap.json", "npm-shrinkwrap.json"),
         ("pyproject.toml", "pyproject.toml"),
-        ("poetry.lock", "poetry.lock")
+        ("Pipfile", "Pipfile"),
+        ("poetry.lock", "poetry.lock"),
     ]
 
-    detected_dependencies = []
+    parsed_manifests: dict[str, list[dict[str, Any]]] = {}
+    raw_manifests: dict[str, str] = {}
     found_manifests = []
 
     for filename, m_type in manifests_to_check:
         content = await fetch_manifest_content_from_github(owner, repo_name, target_branch, filename, token)
         if content:
             found_manifests.append(filename)
+            raw_manifests[filename] = content
             if m_type == "requirements.txt":
                 parsed = parse_requirements_txt(content)
             elif m_type == "package.json":
                 parsed = parse_package_json(content)
             elif m_type == "package-lock.json":
                 parsed = parse_package_lock_json(content)
+            elif m_type == "npm-shrinkwrap.json":
+                parsed = parse_package_lock_json(content)
             elif m_type == "pyproject.toml":
                 parsed = parse_pyproject_toml(content)
             elif m_type == "poetry.lock":
-                parsed = parse_poetry_lock(content)
+                direct_source = raw_manifests.get("pyproject.toml")
+                direct_names = None
+                if direct_source:
+                    direct_names = {item["name"].casefold() for item in parse_pyproject_toml(direct_source)}
+                parsed = parse_poetry_lock(content, direct_names)
+            elif m_type == "Pipfile":
+                parsed = parse_pipfile(content)
             else:
                 parsed = []
-            detected_dependencies.extend(parsed)
+            parsed_manifests[filename] = parsed
+
+    detected_dependencies: list[dict[str, Any]] = []
+    if "requirements.txt" in parsed_manifests:
+        detected_dependencies.extend(parsed_manifests["requirements.txt"])
+    python_lock = parsed_manifests.get("poetry.lock")
+    if python_lock is not None:
+        direct_names = {item["name"].casefold() for item in parsed_manifests.get("requirements.txt", [])}
+        if not direct_names and "pyproject.toml" in raw_manifests:
+            direct_names = {item["name"].casefold() for item in parse_pyproject_toml(raw_manifests["pyproject.toml"])}
+        detected_dependencies = [item for item in detected_dependencies if item.get("ecosystem") != "PyPI"]
+        detected_dependencies.extend(parse_poetry_lock(raw_manifests["poetry.lock"], direct_names or None))
+    elif "pyproject.toml" in parsed_manifests:
+        detected_dependencies = [item for item in detected_dependencies if item.get("ecosystem") != "PyPI"]
+        detected_dependencies.extend(parsed_manifests["pyproject.toml"])
+    elif "Pipfile" in parsed_manifests:
+        detected_dependencies = [item for item in detected_dependencies if item.get("ecosystem") != "PyPI"]
+        detected_dependencies.extend(parsed_manifests["Pipfile"])
+
+    npm_lock = parsed_manifests.get("npm-shrinkwrap.json") or parsed_manifests.get("package-lock.json")
+    if npm_lock is not None:
+        detected_dependencies = [item for item in detected_dependencies if item.get("ecosystem") != "npm"]
+        detected_dependencies.extend(npm_lock)
+    elif "package.json" in parsed_manifests:
+        detected_dependencies.extend(parsed_manifests["package.json"])
+
+    # Resolve the selected branch to an immutable commit for provenance.
+    repo_entity.commit_hash = await fetch_github_commit_hash(owner, repo_name, target_branch, token)
 
     # Ingest dependencies
     scan = ingest_parsed_dependencies(
-        db, mongo_client, project_id, detected_dependencies, source="GITHUB", commit_hash=None
+        db, mongo_client, project_id, detected_dependencies, source="GITHUB", commit_hash=repo_entity.commit_hash,
+        raw_manifest=json.dumps(raw_manifests), manifest_type="github_manifests",
     )
 
     # Run impact analysis and recommendation generator
