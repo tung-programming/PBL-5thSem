@@ -166,6 +166,8 @@ The backend has feature implementations for manifest and lockfile ingestion, NLP
 - Risk model and vulnerability text classifier APIs; both currently use small synthetic training datasets.
 - Incident/evidence metadata APIs, admin sync, and platform analytics API.
 - Next.js dashboard workflows for authentication, projects, GitHub/manifest ingestion, dependency graph, vulnerabilities, alerts, recommendations, incidents/evidence, scan history, notifications, and admin views.
+- Dependency graph investigation UI uses API-provided package/version/depth/relationship data, ELK.js layered layout by default, bounded force-directed and radial layouts, draggable nodes, focus highlighting, search, direct/vulnerability/high-risk filters, depth filtering, collapsible descendants, package details, fit/focus/reset controls, and a status-aware minimap. Vulnerability status is sourced from loaded project alerts; unavailable latest-version and per-package risk data are not inferred.
+- Run focused graph algorithm checks with `cd frontend; npm run test:graph`; this exercises all three layouts with 500 synthetic algorithm-only nodes, directed path traversal, and shared-dependency collapse safety. It does not supply mock data to the running application.
 - GitHub import reads a limited set of root-level manifests and lockfiles; nested monorepo discovery and broader repository formats remain open.
 - Automated tests include SQLite/mocked-service coverage and an opt-in live PostgreSQL/MongoDB integration smoke test. They are not a complete security verification.
 - DBMS benchmark harness and local results are documented in [reports/DBMS_BENCHMARKS.md](reports/DBMS_BENCHMARKS.md).

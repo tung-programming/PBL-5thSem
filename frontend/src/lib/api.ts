@@ -23,4 +23,6 @@ export async function api<T>(path: string, token?: string, init: RequestInit = {
 export type User = { user_id: string; email: string; name: string; role?: { name: string } };
 export type Project = { project_id: string; name: string; description?: string; source_type?: string; created_at?: string };
 export type Package = { id: number; name: string; version?: string; ecosystem?: string };
-export type Graph = { nodes: Array<{ id: string; label: string; depth?: number }>; edges: Array<{ source: string; target: string }> };
+export type GraphNodeData = { id: string; type?: string; label: string; version: string; ecosystem: string; dependency_type: string; depth: number };
+export type GraphEdgeData = { id: string; source: string; target: string; dependency_type?: string };
+export type Graph = { project_id: string; nodes: GraphNodeData[]; edges: GraphEdgeData[] };
