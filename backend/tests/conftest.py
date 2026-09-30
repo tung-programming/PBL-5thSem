@@ -11,6 +11,12 @@ from app.models import Base, Role, User
 
 
 @pytest.fixture
+def anyio_backend():
+    """Run AnyIO-marked API tests on the async backend used by the app."""
+    return "asyncio"
+
+
+@pytest.fixture
 def database():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -58,3 +64,12 @@ def user_token(client):
 @pytest.fixture
 def auth_headers(user_token):
     return {"Authorization": f"Bearer {user_token}"}
+
+
+@pytest.fixture
+def admin_auth_headers(client, database):
+    admin_user = create_user(database, "admin@example.com", role_name="ADMIN")
+    login = client.post("/api/v1/auth/login", json={"email": "admin@example.com", "password": "long-test-password-123"})
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}

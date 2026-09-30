@@ -1,11 +1,11 @@
 # Software Dependency Archaeology
 
-An academic project for tracking project dependencies and, in later phases, analyzing software supply-chain risk. The current implementation contains the PostgreSQL/MongoDB foundation and a modular FastAPI backend. It does not yet ingest GitHub repositories or external vulnerability intelligence and does not include an application frontend.
+An academic project for tracking project dependencies and analyzing software supply-chain risk. The implementation includes a PostgreSQL/MongoDB foundation, a modular FastAPI backend, and a Next.js dashboard for importing projects, viewing dependency graphs, and reviewing findings.
 
 ## Architecture
 
 ```text
-Future frontend
+Next.js dashboard (frontend)
       ↓
 FastAPI API (backend/app)
       ↓
@@ -14,7 +14,20 @@ Services and data access
 PostgreSQL (relational records) + MongoDB (raw documents)
 ```
 
-PostgreSQL schema and MongoDB collection setup are described in [docs/database/README.md](docs/database/README.md). The FastAPI backend exposes the existing records and does not generate vulnerability matches, alerts, ML predictions, or recommendations.
+PostgreSQL schema and MongoDB collection setup are described in [docs/database/README.md](docs/database/README.md). Backend routes and current capabilities are described below and in the API documentation.
+
+## Frontend Setup
+
+The dashboard uses Next.js, React, TypeScript, and React Flow. Start the databases and backend first, then from the repository root:
+
+```powershell
+cd frontend
+Copy-Item .env.example .env.local
+npm install
+npm run dev
+```
+
+The dashboard runs at [http://localhost:3000](http://localhost:3000). `NEXT_PUBLIC_API_BASE_URL` defaults to `http://localhost:8000/api/v1`; set it in `frontend/.env.local` if the API uses another address. The backend CORS configuration must allow the dashboard origin. Never commit `.env.local` or paste private GitHub tokens into shared logs.
 
 ## Backend Setup
 
@@ -46,6 +59,7 @@ To reapply the tracked PostgreSQL migration or seed against the running default 
 ```powershell
 Get-Content database/migrations/001_initial_schema.sql | docker compose exec -T postgres psql -U archaeology -d archaeology -v ON_ERROR_STOP=1
 Get-Content database/seed/001_development_seed.sql | docker compose exec -T postgres psql -U archaeology -d archaeology -v ON_ERROR_STOP=1
+Get-Content database/migrations/002_notifications.sql | docker compose exec -T postgres psql -U archaeology -d archaeology -v ON_ERROR_STOP=1
 ```
 
 Change the `psql` user/database arguments if your `.env` uses different values. No Alembic environment exists yet; the database foundation uses numbered SQL migrations tracked in `schema_migrations`.
@@ -77,6 +91,15 @@ python -m pytest backend/tests -q
 
 The API tests replace the database session and mock database health checks. They validate backend behavior in isolation; they do not prove connectivity to the live PostgreSQL and MongoDB Compose services.
 
+An opt-in live integration smoke test exercises PostgreSQL and MongoDB together without retaining test records:
+
+```powershell
+$env:APP_ENV = "test"
+$env:DEBUG = "false"
+$env:RUN_LIVE_DB_TESTS = "1"
+python -m pytest backend/tests/integration/test_live_postgres_mongodb.py -q
+```
+
 ## API overview
 
 All application endpoints are under `/api/v1`. Protected endpoints require a bearer token; registration and login are public. `GET /health` and `GET /health/db` are public too.
@@ -85,15 +108,17 @@ All application endpoints are under `/api/v1`. Protected endpoints require a bea
 |---|---|
 | Authentication | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
 | Projects | `POST /projects`, `GET /projects`, `GET /projects/{project_id}`, `PATCH /projects/{project_id}`, `DELETE /projects/{project_id}` |
-| Repositories | `POST /projects/{project_id}/repositories`, `GET /projects/{project_id}/repositories`, `GET /repositories/{repository_id}` |
+| Repositories & GitHub | `POST /projects/{project_id}/repositories`, `GET /projects/{project_id}/repositories`, `GET /repositories/{repository_id}`, `POST /github/projects/{project_id}/import` |
+| Ingestion & NLP | `POST /projects/{project_id}/ingest-manifest`, `POST /projects/nlp-extract`, `POST /projects/{project_id}/nlp-confirm` |
 | Packages | `GET /packages`, `GET /packages/{package_id}`, `GET /packages/{package_id}/versions` |
 | Dependencies | `GET /projects/{project_id}/dependencies`, `GET /projects/{project_id}/dependency-graph` |
 | Scans | `POST /projects/{project_id}/scans`, `GET /projects/{project_id}/scans`, `GET /projects/{project_id}/scans/{scan_id}` |
 | Vulnerabilities | `GET /vulnerabilities`, `GET /vulnerabilities/{vulnerability_id}`, `GET /projects/{project_id}/vulnerabilities` |
-| Alerts | `GET /projects/{project_id}/alerts`, `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}` |
+| Security Alerts | `GET /projects/{project_id}/alerts`, `GET /alerts/{alert_id}`, `PATCH /alerts/{alert_id}` |
 | Recommendations | `GET /projects/{project_id}/recommendations`, `GET /recommendations/{recommendation_id}`, `PATCH /recommendations/{recommendation_id}` |
+| AIML Models | `GET /projects/{project_id}/risk-assessment`, `POST /vulnerabilities/classify-text` |
 | Incidents | `POST /projects/{project_id}/incidents`, `GET /projects/{project_id}/incidents`, `GET /incidents/{incident_id}`, `PATCH /incidents/{incident_id}`, `POST/GET /incidents/{incident_id}/evidence` |
-| Admin | `GET /admin/users`, `/admin/projects`, `/admin/vulnerabilities`, `/admin/sync-jobs`, `/admin/incidents` |
+| Admin | `GET /admin/users`, `GET /admin/projects`, `GET /admin/vulnerabilities`, `GET /admin/sync-jobs`, `POST /admin/sync`, `GET /admin/incidents`, `GET /admin/analytics` |
 
 List endpoints use `page` and `page_size` (maximum 100). Supported filters are explicitly documented in Swagger. Project access is owner-scoped for users and platform-wide for admins.
 
@@ -104,25 +129,25 @@ List endpoints use `page` and `page_size` (maximum 100). Supported filters are e
 | Phase 0 | Requirements & Architecture | COMPLETED |
 | Phase 1 | Database Foundation | COMPLETED |
 | Phase 2 | Backend Foundation | COMPLETED |
-| Phase 3 | GitHub Integration | NOT STARTED |
-| Phase 4 | Manual NLP | NOT STARTED |
-| Phase 5 | Vulnerability Intelligence | NOT STARTED |
-| Phase 6 | Dependency Impact Analysis | PARTIAL |
-| Phase 7 | Security Alerts | PARTIAL |
+| Phase 3 | Manifest Parsing & Repository Ingestion | PARTIAL |
+| Phase 4 | Manual NLP Dependency Extraction | PARTIAL |
+| Phase 5 | Vulnerability Intelligence & OSV Sync | PARTIAL |
+| Phase 6 | Dependency Graph & Impact Analysis | PARTIAL |
+| Phase 7 | Security Alerts Generator | PARTIAL |
 | Phase 8 | Recommendation Engine | PARTIAL |
-| Phase 9 | Risk ML | NOT STARTED |
-| Phase 10 | Vulnerability NLP Classification | NOT STARTED |
-| Phase 11 | Incident System | PARTIAL |
-| Phase 12 | User Dashboard | NOT STARTED |
-| Phase 13 | Admin Dashboard | PARTIAL |
-| Phase 14 | Optional RAG | NOT STARTED |
-| Phase 15 | Testing & Security | PARTIAL |
-| Phase 16 | Performance Evaluation | NOT STARTED |
-| Phase 17 | Final Integration | NOT STARTED |
+| Phase 9 | Supervised Risk ML Engine | PARTIAL |
+| Phase 10 | Vulnerability NLP Text Classification | PARTIAL |
+| Phase 11 | Incident System & Evidence Metadata | PARTIAL |
+| Phase 12 | User Dashboard UI | PARTIAL |
+| Phase 13 | Admin Dashboard & Platform Analytics API | PARTIAL |
+| Phase 14 | Optional RAG Extension | NOT STARTED |
+| Phase 15 | Testing & Security Verification | PARTIAL |
+| Phase 16 | Performance Evaluation Benchmarks | PARTIAL |
+| Phase 17 | Final Web Integration | PARTIAL |
 
-Overall project progress is approximately **33%**. Progress is calculated by completed project phases / total planned phases, counting each completed phase as 1 and each partial phase as 0.5: `(3 completed + 6 × 0.5 partial) / 18 phases = 33.3%`.
+Overall project progress is approximately **50%**. This estimate weights completed phases as 1 and partial phases as 0.5: `(3 completed + 12 × 0.5 partial) / 18 phases = 50%`.
 
-Phase 2 is complete: the backend started against the configured PostgreSQL and MongoDB services, both live health checks passed, the applied migration and seed records were confirmed, the live API smoke flow passed, and the isolated suite passed. Phase 6 includes recursive traversal over the recorded dependency graph, but not vulnerability matching or blast-radius analysis. Phase 7 and 8 expose stored records and status updates but do not generate alerts or recommendations. Phase 11 includes incident/evidence APIs, not the full incident workflow. Phase 13 has admin read endpoints, not a dashboard. Phase 15 test coverage remains partial; the automated suite uses isolated SQLite, while the live database validation was a separate smoke flow.
+The backend has feature implementations for manifest and lockfile ingestion, NLP extraction, OSV queries, vulnerability matching, alerts, recommendations, ML inference, classifier inference, incident APIs, and admin analytics. These features remain partial: lockfile resolution and dependency classification need broader validation; external API and database integration tests are mocked or isolated; the model training data is synthetic and small; and the automated suite is not a complete security verification.
 
 ## Current Implementation Status
 
@@ -133,19 +158,26 @@ Phase 2 is complete: the backend started against the configured PostgreSQL and M
 - Argon2 password hashing, JWT bearer authentication, registration/login, and `/auth/me`.
 - USER/ADMIN checks and backend project ownership enforcement.
 - Project CRUD; repository metadata creation/read APIs; paginated package and version reads.
-- Project dependency reads and PostgreSQL recursive dependency graph query.
-- Scan record creation and history reads.
-- Read-only vulnerability APIs and read/update APIs for stored alerts and recommendations.
-- Incident and evidence metadata APIs plus admin read-only endpoints.
-- Configurable CORS, sanitized validation/database errors, health endpoints, and development OpenAPI.
-- Isolated API/unit/model tests: **16 passed**.
-- Live PostgreSQL/MongoDB health check and end-to-end API smoke flow passed; temporary test accounts and project data were removed.
+- Manifest and lockfile parsers for `requirements.txt`, `package.json`, `package-lock.json`, `pyproject.toml`, and `poetry.lock`; exact installed versions require a lockfile.
+- NLP dependency extraction endpoints using regex matching and a limited package-name vocabulary.
+- OSV query path sends recorded package versions and stores returned advisory records; live OSV behavior still needs an external integration check.
+- Vulnerability analysis and alert generation use the latest completed project scan and resolve alerts for dependencies removed from that scan.
+- Actionable remediation recommendation engine generating `UPGRADE` (direct) and `UPGRADE_PARENT` (transitive) guidance.
+- Risk model and vulnerability text classifier APIs; both currently use small synthetic training datasets.
+- Incident/evidence metadata APIs, admin sync, and platform analytics API.
+- Next.js dashboard workflows for authentication, projects, GitHub/manifest ingestion, dependency graph, vulnerabilities, alerts, recommendations, incidents/evidence, scan history, notifications, and admin views.
+- Dependency graph investigation UI uses API-provided package/version/depth/relationship data, ELK.js layered layout by default, bounded force-directed and radial layouts, draggable nodes, focus highlighting, search, direct/vulnerability/high-risk filters, depth filtering, collapsible descendants, package details, fit/focus/reset controls, and a status-aware minimap. Vulnerability status is sourced from loaded project alerts; unavailable latest-version and per-package risk data are not inferred.
+- Run focused graph algorithm checks with `cd frontend; npm run test:graph`; this exercises all three layouts with 500 synthetic algorithm-only nodes, directed path traversal, and shared-dependency collapse safety. It does not supply mock data to the running application.
+- GitHub import reads a limited set of root-level manifests and lockfiles; nested monorepo discovery and broader repository formats remain open.
+- Automated tests include SQLite/mocked-service coverage and an opt-in live PostgreSQL/MongoDB integration smoke test. They are not a complete security verification.
+- DBMS benchmark harness and local results are documented in [reports/DBMS_BENCHMARKS.md](reports/DBMS_BENCHMARKS.md).
 
 ### Remaining
 
-- GitHub authorization, repository listing, manifest retrieval, and dependency parsing.
-- Vulnerability feed synchronization, version-range matching, and automatic alert generation.
-- Recommendation generation, NLP/ML models, and notification flows.
-- Frontend, user/admin dashboards, full integration tests against isolated PostgreSQL/MongoDB, and performance evaluation.
+- Broader manifest and GitHub integration coverage, production OSV service validation, production-labeled AIML evaluation, and security review.
+- Repeat DBMS benchmarks on representative larger datasets and tune based on those measurements.
+- Optional RAG assistant extension.
 
-Next recommended step: implement GitHub repository selection and manifest ingestion while preserving the database and service boundaries established here.
+The frontend, backend, AIML, and database now run through integrated project ingestion and analysis workflows. Further work is needed for production-grade validation and the optional RAG phase.
+
+

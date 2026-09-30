@@ -11,6 +11,7 @@ from app.db.dependencies import get_db
 from app.models import Project, Repository, User
 from app.schemas.api import PageOf, ProjectCreate, ProjectResponse, ProjectUpdate, RepositoryCreate, RepositoryResponse
 from app.services.common import paginate
+from app.services.audit import write_audit_log
 
 router = APIRouter(tags=["Projects", "Repositories"])
 
@@ -20,6 +21,7 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db), user: 
     project = Project(owner_user_id=user.user_id, **payload.model_dump())
     db.add(project)
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="PROJECT_CREATED", entity_type="PROJECT", entity_id=project.project_id)
     return project
 
 
@@ -44,12 +46,14 @@ def update_project(project_id: UUID, payload: ProjectUpdate, db: Session = Depen
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, key, value)
     db.flush()
+    write_audit_log(db, actor_id=user.user_id, action="PROJECT_UPDATED", entity_type="PROJECT", entity_id=project.project_id)
     return project
 
 
 @router.delete("/projects/{project_id}", status_code=204, tags=["Projects"])
 def delete_project(project_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = get_accessible_project(db, project_id, user)
+    write_audit_log(db, actor_id=user.user_id, action="PROJECT_DELETED", entity_type="PROJECT", entity_id=project.project_id)
     db.delete(project)
     return Response(status_code=204)
 

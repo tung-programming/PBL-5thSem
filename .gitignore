@@ -10,6 +10,13 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Frontend dependencies and generated Next.js files
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+npm-debug.log*
+
 # Local database files
 *.db
 *.sqlite3

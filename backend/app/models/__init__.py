@@ -5,6 +5,7 @@ from app.models.entities import (  # noqa: F401
     DependencyScan,
     Incident,
     IncidentEvidence,
+    Notification,
     Package,
     PackageVersion,
     Project,
