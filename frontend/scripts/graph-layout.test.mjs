@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-
-const require = createRequire(import.meta.url);
-const ts = require("typescript");
-
-const source = await readFile(new URL("../src/components/graph-layout.ts", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { collapsibleDescendantIds, dependencyPathIds, descendantIds, graphLayout, relatedNodeIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+import { collapsibleDescendantIds, dependencyPathIds, descendantIds, graphLayout, relatedNodeIds } from "../src/components/graph-layout.ts";
 
 function graph(size = 12) {
   const nodes = Array.from({ length: size }, (_, index) => ({

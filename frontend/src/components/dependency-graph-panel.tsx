@@ -9,7 +9,7 @@ import type { LayoutMode } from "./graph-layout";
 import "./dependency-graph.css";
 
 type Alert = { package_version_id: string; severity: string; status: string; vulnerability_id: string };
-type SecurityState = "normal" | "vulnerable" | "high-risk";
+type SecurityState = "normal" | "vulnerable" | "high-risk" | "unknown";
 type PackageData = { label: string; version: string; ecosystem: string; dependencyType: string; depth: number; security: SecurityState; alertCount: number; selected: boolean; dimmed: boolean; lowZoom: boolean; collapsedCount: number; collapsed: boolean; toggleCollapse: (id: string) => void };
 type PackageNode = Node<PackageData, "package">;
 type FilterMode = "all" | "direct" | "vulnerable" | "high-risk";
@@ -17,9 +17,9 @@ type FilterMode = "all" | "direct" | "vulnerable" | "high-risk";
 function PackageCard({ id, data, selected }: NodeProps<PackageNode>) {
   return <div className={`dep-node dep-${data.security} ${selected || data.selected ? "dep-selected" : ""} ${data.dimmed ? "dep-dimmed" : ""} ${data.lowZoom ? "dep-low-zoom" : ""}`} title={`${data.label} ${data.version}`}>
     <Handle type="target" position={Position.Left}/>
-    <span className="dep-status-mark" aria-hidden="true">{data.security === "high-risk" ? "!" : data.security === "vulnerable" ? "●" : "○"}</span>
+    <span className="dep-status-mark" aria-hidden="true">{data.security === "high-risk" ? "!" : data.security === "vulnerable" ? "●" : data.security === "unknown" ? "?" : "○"}</span>
     <span className="dep-label">{data.label}</span>
-    <span className="dep-version">{data.lowZoom ? data.security === "normal" ? "Package" : data.security === "high-risk" ? "High risk" : "Vulnerable" : `${data.version} · ${data.ecosystem}`}</span>
+    <span className="dep-version">{data.lowZoom ? data.security === "normal" ? "Package" : data.security === "high-risk" ? "High risk" : data.security === "vulnerable" ? "Vulnerable" : "Security unknown" : `${data.version} · ${data.ecosystem}`}</span>
     {!data.lowZoom && <span className="dep-type">{data.dependencyType === "DIRECT" ? "Direct" : "Transitive"}{data.alertCount ? ` · ${data.alertCount} alert${data.alertCount === 1 ? "" : "s"}` : ""}</span>}
     {data.collapsedCount > 0 && <button className="dep-collapse" aria-label={`${data.collapsed ? "Expand" : "Collapse"} ${data.collapsedCount} downstream packages`} title={`${data.collapsed ? "Expand" : "Collapse"} ${data.collapsedCount} descendants`} onClick={(event) => { event.stopPropagation(); data.toggleCollapse(id); }}>{data.collapsed ? "+" : "−"}{data.collapsed && data.collapsedCount > 1 ? data.collapsedCount : ""}</button>}
     <Handle type="source" position={Position.Right}/>
@@ -42,6 +42,8 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
   const [maxDepth, setMaxDepth] = useState(99);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [alertsLoaded, setAlertsLoaded] = useState(false);
+  const [alertsPartial, setAlertsPartial] = useState(false);
   const [alertsMessage, setAlertsMessage] = useState("");
   const [graphLayoutError, setGraphLayoutError] = useState("");
   const [isLayingOut, setIsLayingOut] = useState(true);
@@ -53,8 +55,8 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
   useEffect(() => {
     let active = true;
     api<{ items: Alert[]; total?: number }>(`/projects/${projectId}/alerts?page_size=100`, token)
-      .then((page) => { if (active) { setAlerts(page.items); setAlertsMessage(page.total && page.total > page.items.length ? `Showing package security state from ${page.items.length} of ${page.total} alerts` : ""); } })
-      .catch(() => { if (active) { setAlerts([]); setAlertsMessage("Security alerts could not be loaded; package status is unavailable."); } });
+      .then((page) => { if (active) { const partial = (page.total ?? 0) > page.items.length; setAlerts(page.items); setAlertsPartial(partial); setAlertsLoaded(true); setAlertsMessage(partial ? `Showing package security state from ${page.items.length} of ${page.total} alerts` : ""); } })
+      .catch(() => { if (active) { setAlerts([]); setAlertsPartial(false); setAlertsLoaded(true); setAlertsMessage("Security alerts could not be loaded; package status is unavailable."); } });
     return () => { active = false; };
   }, [projectId, token]);
 
@@ -68,12 +70,12 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
     return geometryNodes.map((node) => {
       const packageAlerts = (alertByPackage.get(node.id) ?? []).filter((alert) => !["RESOLVED", "IGNORED"].includes(alert.status));
       const highRisk = packageAlerts.some((alert) => ["HIGH", "CRITICAL"].includes(alert.severity.toUpperCase()));
-      const security: SecurityState = highRisk ? "high-risk" : packageAlerts.length ? "vulnerable" : "normal";
+      const security: SecurityState = highRisk ? "high-risk" : packageAlerts.length ? "vulnerable" : !alertsLoaded || alertsPartial ? "unknown" : "normal";
       return { ...node, data: { ...node.data, security, alertCount: packageAlerts.length } };
     });
-  }, [geometryNodes, alerts]);
+  }, [geometryNodes, alerts, alertsLoaded, alertsPartial]);
   const allEdges = useMemo<Edge[]>(() => (graph?.edges ?? []).map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, type: "smoothstep", style: { stroke: "#93aa9c", strokeWidth: 1.3 }, data: { dependencyType: edge.dependency_type } })), [graph]);
-  const vulnerableIds = useMemo(() => new Set(rawNodes.filter((node) => node.data.security !== "normal").map((node) => node.id)), [rawNodes]);
+  const vulnerableIds = useMemo(() => new Set(rawNodes.filter((node) => ["vulnerable", "high-risk"].includes(node.data.security)).map((node) => node.id)), [rawNodes]);
   const highRiskIds = useMemo(() => new Set(rawNodes.filter((node) => node.data.security === "high-risk").map((node) => node.id)), [rawNodes]);
   const descendantsByNode = useMemo(() => new Map(geometryNodes.map((node) => [node.id, descendantIds(node.id, allEdges)])), [geometryNodes, allEdges]);
   const collapsibleByNode = useMemo(() => new Map(geometryNodes.map((node) => [node.id, collapsibleDescendantIds(node.id, allEdges)])), [geometryNodes, allEdges]);
@@ -184,7 +186,7 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
   if (!graph?.nodes?.length) return <div className="panel empty">No dependencies found for this project. Import a repository or ingest a manifest to build its dependency graph.</div>;
 
   return <div className={`panel dependency-panel ${fullscreen ? "dependency-fullscreen" : ""}`}>
-    <div className="dependency-heading"><div><h2 className="panel-title">Dependency graph</h2><div className="subtle">{rawNodes.length} packages · {allEdges.length} relationships{alertsMessage ? ` · ${alertsMessage}` : ""}</div></div><span className="badge">{selectedId ? "Investigation mode" : "Overview"}</span></div>
+    <div className="dependency-heading"><div><h2 className="panel-title">Dependency graph</h2><div className="subtle">{rawNodes.length} packages · {allEdges.length} relationships{!alertsLoaded && " · loading security status"}{alertsMessage ? ` · ${alertsMessage}` : ""}</div></div><span className="badge">{selectedId ? "Investigation mode" : "Overview"}</span></div>
     <div className="graph-toolbar">
       <div className="graph-search"><label htmlFor="dep-search">Search dependencies</label><input id="dep-search" type="search" placeholder="Search name, version, or ecosystem…" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && matches[0]) focusNode(matches[0].id); }}/>{matches.length > 0 && <div className="graph-search-results">{matches.map((node) => <button key={node.id} onClick={() => focusNode(node.id)}><strong>{node.data.label}</strong><span>{node.data.version} · {node.data.ecosystem}</span></button>)}</div>}</div>
       <label className="graph-select">Layout<select value={layout} onChange={(event) => setLayout(event.target.value as LayoutMode)}><option value="layered">Layered</option><option value="force">Force-directed</option><option value="radial">Radial</option></select></label>
@@ -197,11 +199,11 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
     <div className={`graph-workspace ${selected ? "has-details" : ""}`}>
       <div className="graphbox dependency-canvas" role="region" aria-label="Interactive dependency graph">
         {isLayingOut && baseNodes.length === 0 ? <div className="empty graph-filter-empty">Arranging dependency graph…</div> : nodes.length === 0 ? <div className="empty graph-filter-empty">No packages match these filters. Choose All or increase the depth limit.</div> : <ReactFlow nodes={nodes} edges={visibleEdges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onNodeClick={(_, node) => focusNode(node.id)} onPaneClick={() => setSelectedId(null)} nodesDraggable fitView fitViewOptions={{ padding: 0.16, minZoom: 0.28, maxZoom: 1.05 }} minZoom={0.12} maxZoom={1.8} proOptions={{ hideAttribution: false }}>
-          <ZoomTracker onZoom={setZoom}/><Background color="#e3ebe5" gap={22}/><Controls position="bottom-left" showInteractive={false}/><MiniMap position="bottom-right" pannable zoomable nodeColor={(node) => { const item = node.data as PackageData; return node.selected ? "#245c45" : item.security === "high-risk" ? "#c65d52" : item.security === "vulnerable" ? "#e4a45c" : item.dependencyType === "DIRECT" ? "#5a9271" : "#a9bab0"; }} maskColor="rgba(239,245,240,0.72)"/>
+          <ZoomTracker onZoom={setZoom}/><Background color="#e3ebe5" gap={22}/><Controls position="bottom-left" showInteractive={false}/><MiniMap position="bottom-right" pannable zoomable nodeColor={(node) => { const item = node.data as PackageData; return node.selected ? "#245c45" : item.security === "high-risk" ? "#c65d52" : item.security === "vulnerable" ? "#e4a45c" : item.security === "unknown" ? "#c5cec8" : item.dependencyType === "DIRECT" ? "#5a9271" : "#a9bab0"; }} maskColor="rgba(239,245,240,0.72)"/>
         </ReactFlow>}
       </div>
-      {selected && <aside className="dep-details" aria-label="Selected package details"><div className="dep-details-top"><div><span className={`dep-security-tag ${selected.data.security}`}>{selected.data.security === "high-risk" ? "High risk" : selected.data.security === "vulnerable" ? "Vulnerable" : "No active alert"}</span><h3 title={selected.data.label}>{selected.data.label}</h3><p>{selected.data.version} · {selected.data.ecosystem}</p></div><button className="btn" aria-label="Close package details" onClick={() => setSelectedId(null)}>×</button></div>
-        <dl className="dep-facts"><div><dt>Dependency type</dt><dd>{selected.data.dependencyType === "DIRECT" ? "Direct" : "Transitive"}</dd></div><div><dt>Dependency depth</dt><dd>{selected.data.depth}</dd></div><div><dt>Active alerts loaded</dt><dd>{selected.data.alertCount}{alertsMessage && " · partial"}</dd></div><div><dt>Latest version</dt><dd>Not available</dd></div></dl>
+      {selected && <aside className="dep-details" aria-label="Selected package details"><div className="dep-details-top"><div><span className={`dep-security-tag ${selected.data.security}`}>{selected.data.security === "high-risk" ? "High risk" : selected.data.security === "vulnerable" ? "Vulnerable" : selected.data.security === "unknown" ? "Security unknown" : "No active alert"}</span><h3 title={selected.data.label}>{selected.data.label}</h3><p>{selected.data.version} · {selected.data.ecosystem}</p></div><button className="btn" aria-label="Close package details" onClick={() => setSelectedId(null)}>×</button></div>
+        <dl className="dep-facts"><div><dt>Dependency type</dt><dd>{selected.data.dependencyType === "DIRECT" ? "Direct" : "Transitive"}</dd></div><div><dt>Dependency depth</dt><dd>{selected.data.depth}</dd></div><div><dt>Active alerts loaded</dt><dd>{selected.data.security === "unknown" ? "Not available" : `${selected.data.alertCount}${alertsPartial ? " · partial" : ""}`}</dd></div><div><dt>Latest version</dt><dd>Not available</dd></div></dl>
         <div className="dep-neighbors"><h4>Depends on <span>{directDependencies.length}</span></h4>{directDependencies.length ? directDependencies.map((item) => item && <button key={item.id} onClick={() => focusNode(item.id)}>{item.data.label}<small>{item.data.version}</small></button>) : <p>Not available</p>}</div>
         <div className="dep-neighbors"><h4>Used by <span>{dependents.length}</span></h4>{dependents.length ? dependents.map((item) => item && <button key={item.id} onClick={() => focusNode(item.id)}>{item.data.label}<small>{item.data.version}</small></button>) : <p>Not available</p>}</div>
         {(collapsibleByNode.get(selected.id)?.size ?? 0) > 0 && (
@@ -215,7 +217,7 @@ function DependencyGraphCanvas({ graph, token, projectId, onNavigateAlerts }: { 
         {selected.data.alertCount > 0 && <button className="btn" onClick={onNavigateAlerts}>View project alerts</button>}
       </aside>}
     </div>
-    <div className="graph-legend"><span><i className="legend-direct"/>Direct dependency</span><span><i className="legend-transitive"/>Transitive dependency</span><span><i className="legend-vulnerable"/>Vulnerable</span><span><i className="legend-high"/>High/Critical alert</span></div>
+    <div className="graph-legend"><span><i className="legend-direct"/>Direct dependency</span><span><i className="legend-transitive"/>Transitive dependency</span><span><i className="legend-vulnerable"/>Vulnerable</span><span><i className="legend-high"/>High/Critical alert</span><span><i className="legend-unknown"/>Security unavailable</span></div>
   </div>;
 }
 

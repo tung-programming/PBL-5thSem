@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test:graph": "node --test scripts/graph-layout.test.mjs"
+    "test:graph": "node --experimental-strip-types --test scripts/graph-layout.test.mjs"
   },
   "dependencies": {
     "@xyflow/react": "latest",
